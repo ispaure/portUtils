@@ -173,6 +173,13 @@ outline and focus colors (separately over light and dark fills, for contrast);
 with Dynamic Type) and the content width limit (780 pt). A port maps its own
 palette here.
 
+From iOS 26, buttons that stand on their own (Play, the home page's actions, Back, the
+category list) are Liquid Glass, and so are the home page's title and links panels,
+tinted with the palette's surface. The primary button's glass is tinted with
+`primaryFill` and its text keeps `primaryInk`. Rows inside a panel lie flat on it, and
+settings sections keep the solid surface behind their text. Earlier systems show the
+palette's plain fills everywhere.
+
 ### Background art
 
 Add `LauncherBackground.webp` (3:2) and `LauncherBackgroundPortrait.webp` (2:3) to the

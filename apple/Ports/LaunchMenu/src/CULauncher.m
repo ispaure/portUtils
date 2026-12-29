@@ -647,6 +647,60 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     [self.view setNeedsLayout];   // the backdrop follows the page
 }
 
+// Glass for a button that stands on its own, from iOS 26: tinted for the primary one, so it keeps its color.
+// A filled button before that.
+- (UIButtonConfiguration *)raisedConfigurationForPrimary:(BOOL)primary {
+    UIButtonConfiguration *config;
+    if (@available(iOS 26.0, *)) {
+        if (primary) {
+            // The prominent glass configuration forces white text, unreadable on a light fill.
+            UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+            glass.tintColor = [self.palette.primaryFill colorWithAlphaComponent:.85];
+            UIVisualEffectView *capsule = [[UIVisualEffectView alloc] initWithEffect:glass];
+            capsule.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+            capsule.userInteractionEnabled = NO;
+            config = UIButtonConfiguration.plainButtonConfiguration;
+            config.background.customView = capsule;
+        } else config = UIButtonConfiguration.glassButtonConfiguration;
+    } else {
+        config = UIButtonConfiguration.filledButtonConfiguration;
+        config.baseBackgroundColor = primary ? self.palette.primaryFill : self.palette.surface;
+    }
+    config.baseForegroundColor = primary ? self.palette.primaryInk : self.palette.ink;
+    return config;
+}
+
+// Another kind of button with the same words and icon.
+- (void)setConfiguration:(UIButtonConfiguration *)config of:(UIButton *)button {
+    UIButtonConfiguration *old = button.configuration;
+    config.title = old.title;
+    config.titleLineBreakMode = old.titleLineBreakMode;
+    config.titleAlignment = old.titleAlignment;
+    config.image = old.image;
+    config.imagePadding = old.imagePadding;
+    config.contentInsets = old.contentInsets;
+    config.cornerStyle = old.cornerStyle;
+    button.configuration = config;
+}
+
+// The surface behind a group of controls: glass over the home page's art, the palette's fill elsewhere.
+- (void)addPanelTo:(UIView *)view radius:(CGFloat)radius {
+    if (@available(iOS 26.0, *)) if (self.homeLayout) {
+        UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+        glass.tintColor = [self.palette.surface colorWithAlphaComponent:.5];
+        UIVisualEffectView *panel = [[UIVisualEffectView alloc] initWithEffect:glass];
+        panel.cornerConfiguration = [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+        panel.userInteractionEnabled = NO;
+        panel.frame = view.bounds;
+        panel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [view insertSubview:panel atIndex:0];
+        return;
+    }
+    view.backgroundColor = self.palette.surface;
+    view.layer.cornerRadius = radius;
+    view.layer.cornerCurve = kCACornerCurveContinuous;
+}
+
 - (UIButton *)buttonTitled:(NSString *)title icon:(NSString *)icon primary:(BOOL)primary
                     action:(void (^)(CULauncher *, UIButton *))action {
     __weak CULauncher *owner = self;
@@ -658,13 +712,11 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         [launcher focusButton:sender scroll:NO];
         if (launcher) action(launcher, sender);
     }] forControlEvents:UIControlEventPrimaryActionTriggered];
-    UIButtonConfiguration *config = UIButtonConfiguration.filledButtonConfiguration;
+    UIButtonConfiguration *config = [self raisedConfigurationForPrimary:primary];
     config.title = title;
     config.titleLineBreakMode = NSLineBreakByWordWrapping;
     config.image = icon ? [UIImage systemImageNamed:icon] : nil;
     config.imagePadding = 10;
-    config.baseBackgroundColor = primary ? palette.primaryFill : palette.surface;
-    config.baseForegroundColor = primary ? palette.primaryInk : palette.ink;
     config.contentInsets = NSDirectionalEdgeInsetsMake(12, 16, 12, 16);
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     button.configuration = config;
@@ -690,6 +742,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         updated.background.strokeColor = focused ? (lightFill ? palette.focusOnLight : palette.focusOnDark) :
             [palette.outline colorWithAlphaComponent:.46];
         updated.background.strokeWidth = focused ? 3 : 0;
+        updated.background.customView.alpha = !current.enabled ? .35 : current.highlighted ? .75 : 1;
         current.configuration = updated;
     };
     [self.focusable addObject:button];
@@ -705,6 +758,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 
 - (void)styleRow:(UIButton *)button selected:(BOOL)selected {
     CULauncherPalette *palette = self.palette;
+    [self setConfiguration:UIButtonConfiguration.filledButtonConfiguration of:button];   // rows lie flat on their panel
     UIButtonConfiguration *config = button.configuration;
     config.cornerStyle = UIButtonConfigurationCornerStyleMedium;
     config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
@@ -718,9 +772,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 - (void)styleActionRow:(UIButton *)button {
     [self styleRow:button selected:NO];
     if (self.stack != self.pageStack && !self.homeLayout) return;
-    UIButtonConfiguration *config = button.configuration;
-    config.baseBackgroundColor = self.palette.surface;
-    button.configuration = config;
+    [self setConfiguration:[self raisedConfigurationForPrimary:NO] of:button];
 }
 
 - (void)beginSection:(NSString *)title {
@@ -1079,9 +1131,6 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     [self beginPageCentered:YES];
     CULauncherPalette *palette = self.palette;
     UIView *cover = [UIView new];
-    cover.backgroundColor = palette.surface;
-    cover.layer.cornerRadius = 22;
-    cover.layer.cornerCurve = kCACornerCurveContinuous;
     self.homeCover = cover;
 
     UIStackView *identity = [UIStackView new];
@@ -1128,6 +1177,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     layout.axis = UILayoutConstraintAxisVertical;
     layout.spacing = 20;
     self.homeLayout = layout;
+    [self addPanelTo:cover radius:22];
     self.scroll.clipsToBounds = NO;   // a card longer than the window runs off its edge, over the art
     [self.pageStack addArrangedSubview:layout];
     self.stack = actions;
@@ -1168,9 +1218,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     links.spacing = 2;
     links.layoutMarginsRelativeArrangement = YES;
     links.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4, 6, 4, 6);
-    links.backgroundColor = palette.surface;
-    links.layer.cornerRadius = 16;
-    links.layer.cornerCurve = kCACornerCurveContinuous;
+    [self addPanelTo:links radius:16];
     [actions addArrangedSubview:links];
     self.stack = links;
     UIButton *settings = [self addButton:[self text:@"Settings"] icon:@"gearshape" primary:NO action:^(CULauncher *launcher, UIButton *b) {
@@ -1482,11 +1530,11 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         if (!console) {
             NSString *summary = [self.delegate respondsToSelector:@selector(launcher:summaryForCategory:)] ?
                 [self.delegate launcher:self summaryForCategory:category] : [self text:DefaultSummary(category)];
+            [self setConfiguration:[self raisedConfigurationForPrimary:NO] of:button];
             UIButtonConfiguration *config = button.configuration;
             config.subtitle = summary;
             config.subtitleLineBreakMode = NSLineBreakByWordWrapping;
             config.contentInsets = NSDirectionalEdgeInsetsMake(10, 14, 10, 34);
-            config.baseBackgroundColor = self.palette.surface;
             UIColor *summaryInk = self.palette.secondaryInk;
             config.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
                 NSMutableDictionary *attributes = incoming.mutableCopy;
