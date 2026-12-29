@@ -535,11 +535,32 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 
 #pragma mark Building blocks
 
+// A Mac shrinks the text styles to its own controls' size, small print in a window that fills the screen, and has no
+// Dynamic Type: there the sizes are a tablet's.
+- (UIFont *)fontForStyle:(UIFontTextStyle)style {
+#if TARGET_OS_MACCATALYST
+    NSDictionary<UIFontTextStyle, NSNumber *> *sizes = @{UIFontTextStyleLargeTitle:@34, UIFontTextStyleHeadline:@17,
+        UIFontTextStyleBody:@17, UIFontTextStyleSubheadline:@15, UIFontTextStyleFootnote:@13};
+    NSNumber *size = sizes[style];
+    if (size) return [UIFont systemFontOfSize:size.doubleValue
+        weight:[style isEqualToString:UIFontTextStyleHeadline] ? UIFontWeightSemibold : UIFontWeightRegular];
+#endif
+    return [UIFont preferredFontForTextStyle:style];
+}
+
+- (UIFont *)scaledFont:(UIFont *)font style:(UIFontTextStyle)style traits:(UITraitCollection *)traits {
+#if TARGET_OS_MACCATALYST
+    return font;
+#else
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:font compatibleWithTraitCollection:traits];
+#endif
+}
+
 - (UILabel *)label:(NSString *)text style:(UIFontTextStyle)style {
     UILabel *label = [UILabel new];
     label.text = text;
     label.textColor = self.palette.ink;
-    label.font = [UIFont preferredFontForTextStyle:style];
+    label.font = [self fontForStyle:style];
     label.adjustsFontForContentSizeCategory = YES;
     label.numberOfLines = 0;
     return label;
@@ -681,6 +702,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     config.contentInsets = old.contentInsets;
     config.cornerStyle = old.cornerStyle;
     button.configuration = config;
+    if (button.configurationUpdateHandler) button.configurationUpdateHandler(button);   // its font, now: a Mac may not ask again
 }
 
 // The surface behind a group of controls: glass over the home page's art, the palette's fill elsewhere.
@@ -706,6 +728,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     __weak CULauncher *owner = self;
     CULauncherPalette *palette = self.palette;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.preferredBehavioralStyle = UIBehavioralStylePad;   // a Mac would draw its own small button, without these fills
     [button addAction:[UIAction actionWithHandler:^(__kindof UIAction *event) {
         CULauncher *launcher = owner;
         UIButton *sender = (UIButton *)event.sender;
@@ -726,9 +749,9 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
     button.configurationUpdateHandler = ^(UIButton *current) {
         UIButtonConfiguration *updated = current.configuration;
-        UIFont *font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-            scaledFontForFont:[UIFont systemFontOfSize:17 weight:primary ? UIFontWeightBold : UIFontWeightSemibold]
-            compatibleWithTraitCollection:current.traitCollection];
+        UIFont *font = [owner scaledFont:[UIFont systemFontOfSize:17 weight:primary ? UIFontWeightBold : UIFontWeightSemibold]
+                                   style:UIFontTextStyleBody traits:current.traitCollection];
+        if (!font) return;
         updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
             NSMutableDictionary *result = [incoming mutableCopy];
             result[NSFontAttributeName] = font;
@@ -766,6 +789,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     config.baseForegroundColor = selected ? palette.selectedInk : palette.ink;
     config.contentInsets = NSDirectionalEdgeInsetsMake(8, 12, 8, 12);
     button.configuration = config;
+    if (button.configurationUpdateHandler) button.configurationUpdateHandler(button);
     if (selected) button.accessibilityTraits |= UIAccessibilityTraitSelected;
 }
 
@@ -1154,8 +1178,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         [accent.heightAnchor constraintEqualToConstant:4]]];
     UILabel *title = [self label:self.gameTitle style:UIFontTextStyleLargeTitle];
     UIFont *titleFont = self.style.titleFont ?: [UIFont systemFontOfSize:38 weight:UIFontWeightBold];
-    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle]
-        scaledFontForFont:titleFont compatibleWithTraitCollection:self.traitCollection];
+    title.font = [self scaledFont:titleFont style:UIFontTextStyleLargeTitle traits:self.traitCollection];
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
     [identity addArrangedSubview:title];
     self.homeCoverHeight = [cover.heightAnchor constraintGreaterThanOrEqualToConstant:104];
@@ -1301,7 +1324,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         description.placeholder = [launcher text:@"Steps to reproduce"];
         description.accessibilityLabel = description.placeholder;
         description.borderStyle = UITextBorderStyleRoundedRect;
-        description.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        description.font = [launcher fontForStyle:UIFontTextStyleBody];
         description.adjustsFontForContentSizeCategory = YES;
         [builder addView:description];
         UIButton *share = [builder capsule:@"Export Diagnostics…" icon:@"square.and.arrow.up" primary:YES

@@ -234,7 +234,7 @@ static UIImage *CursorImage(CUExternalDisplay *display) {
 }
 
 - (void)registerAccessoryWithViewController:(UIViewController *)controller {
-#if CU_HAS_IOS27_SDK
+#if CU_HAS_IOS27_SDK && !TARGET_OS_MACCATALYST   // a Mac has no scene accessories
     if (@available(iOS 27.0, *)) {
         if (self.registration || !controller) return;
         UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:self.sceneConfigurationName
@@ -252,7 +252,7 @@ static UIImage *CursorImage(CUExternalDisplay *display) {
 // The system shows the accessory's scene only while its registration is available; otherwise the display
 // mirrors the device. Logged on each change, read once per display refresh.
 - (void)logShownState {
-#if CU_HAS_IOS27_SDK
+#if CU_HAS_IOS27_SDK && !TARGET_OS_MACCATALYST   // a Mac has no scene accessories
     if (@available(iOS 27.0, *)) {
         UISceneAccessoryRegistration *registration = self.registration;
         if (!registration) return;

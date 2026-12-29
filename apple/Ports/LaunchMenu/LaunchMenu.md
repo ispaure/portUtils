@@ -180,6 +180,10 @@ tinted with the palette's surface. The primary button's glass is tinted with
 settings sections keep the solid surface behind their text. Earlier systems show the
 palette's plain fills everywhere.
 
+On Mac Catalyst the launcher keeps a tablet's text sizes and button shapes, because the Mac's
+own text styles are small print in a large window. A title font made from a text style shrinks
+there too: give it a fixed size.
+
 ### Background art
 
 Add `LauncherBackground.webp` (3:2) and `LauncherBackgroundPortrait.webp` (2:3) to the

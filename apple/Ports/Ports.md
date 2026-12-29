@@ -97,6 +97,27 @@ target_link_libraries(App PRIVATE commonutils_ports_core)
 set_source_files_properties(${CU_PORTS}/CloudSaves/src/CUCloudSaves.m … PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 ```
 
+## Mac Catalyst
+
+Every module compiles for a Mac app made from the iPhone app (`arm64-apple-ios17.0-macabi`);
+`apple/Ports/tests/check_mac.sh` checks that. A port whose loop runs inside UIKit's, as SDL 2's does,
+also needs the following on a Mac:
+
+- The window scene arrives after the port's main function starts. Wait for it before
+  creating a window or measuring the screen.
+- Mouse and keyboard events wait in AppKit's queue. In every loop, take them with
+  `nextEventMatchingMask:untilDate:inMode:dequeue:` and pass each to `sendEvent:` of
+  `NSApplication`, then let the run loop run.
+- UIKit gives no touches to views of a window that was created without a scene and joined
+  one later, as SDL 2's does. Put the controls in a `UIWindow` made with the scene, above it.
+- The pointer lock asks the key window's root view controller, so the controls' window
+  needs one that returns `CUPointerLock.shared.prefersPointerLocked`.
+- Resources are in `Contents/Resources`. Keep the player's files in Application Support:
+  Documents is the person's own folder.
+- The app does not end when its window closes. End it in `sceneDidDisconnect:`.
+- CloudSaves needs a Mac provisioning profile with the iCloud container, in the same
+  CloudKit environment as the phone's app. Without one it stays off.
+
 ## Compatibility rules
 
 - A port adopting a module keeps its stored data: every module lets the app
