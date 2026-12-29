@@ -39,7 +39,13 @@
 @end
 
 static BOOL ProfileListsContainer(NSString *container, BOOL simulatorAllowed) {
+#if TARGET_OS_MACCATALYST
+    // A Mac app outside the App Store always needs a profile for iCloud, so without one it is not signed for it.
+    NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Contents/embedded.provisionprofile"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) return NO;
+#else
     NSString *path = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+#endif
     // App Store and TestFlight installs carry no profile; their entitlements are the declared ones.
     // A Simulator build carries none either and is not signed for iCloud.
     if (!path) return cu_cloud_saves_signing_allows(TARGET_OS_SIMULATOR, simulatorAllowed, false, false);

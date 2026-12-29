@@ -199,6 +199,19 @@ instead of CloudKit (Simulator builds only), and
    // to background:   CUCloudSavesUploadChanges(true);
    ```
 
+## Mac Catalyst
+
+`tools/mac_signing.py sign APP WORK VALUES.json` signs a Mac app made from the iPhone app for the same container.
+iCloud needs a Mac provisioning profile, which only Xcode's automatic signing creates, so the tool builds an empty app
+with the port's identifier (registering this Mac with the team), then signs the real one with that profile and names the
+container in its Info.plist. The profile is a development one: it shares the CloudKit development environment with
+development builds for phones, and the app opens only on registered Macs. A build without a profile keeps iCloud Saves
+off. A port whose Mac game is a separate program can put a Catalyst launcher in front of it: only that launcher needs the
+profile, and it syncs the save folder before starting the game and after it ends.
+
+To test, give `recordName` and `defaultsPrefix` values of their own: one Mac can then stand in for several devices
+without touching the player's record.
+
 ## Configuration
 
 | Property | Default | Notes |

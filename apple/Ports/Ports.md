@@ -117,6 +117,7 @@ also needs the following on a Mac:
 - The app does not end when its window closes. End it in `sceneDidDisconnect:`.
 - CloudSaves needs a Mac provisioning profile with the iCloud container, in the same
   CloudKit environment as the phone's app. Without one it stays off.
+  `CloudSaves/tools/mac_signing.py` makes one and signs the app with it.
 
 ## Compatibility rules
 
