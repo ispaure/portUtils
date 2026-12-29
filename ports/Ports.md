@@ -32,7 +32,7 @@ the journal format. Both describe the core API, which is the same on
 CMake (Android NDK, iOS or macOS):
 
 ```cmake
-include(${CMAKE_SOURCE_DIR}/vendor/commonUtils/ports/ports.cmake)
+include(${CMAKE_SOURCE_DIR}/vendor/portUtils/ports/ports.cmake)
 cu_ports_core_library(commonutils_ports_core)            # Input and Diagnostics
 target_link_libraries(game PRIVATE commonutils_ports_core)
 ```

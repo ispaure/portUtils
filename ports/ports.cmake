@@ -1,10 +1,10 @@
-# The platform-neutral C core of the commonUtils port modules (see Ports.md).
+# The platform-neutral C core of the portUtils port modules (see Ports.md).
 # include() this file, then call cu_ports_core_library(<name> [MODULES ...]):
 # it adds a static library of the core's C sources with its include folders
 # public. MODULES picks some of Input, Diagnostics (default: both; the display
 # fit math is header-only, ExternalDisplay/include, and always public).
 #
-#   include(${CMAKE_SOURCE_DIR}/vendor/commonUtils/ports/ports.cmake)
+#   include(${CMAKE_SOURCE_DIR}/vendor/portUtils/ports/ports.cmake)
 #   cu_ports_core_library(commonutils_ports_core)
 #   target_link_libraries(game PRIVATE commonutils_ports_core)
 #

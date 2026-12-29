@@ -1,4 +1,4 @@
-// Shared macros for the commonUtils port modules: the platform-neutral C core
+// Shared macros for the portUtils port modules: the platform-neutral C core
 // (ports/), the Apple frontends (apple/Ports) and the Android JNI glue
 // (android/Ports). Every public header includes this file. Headers stay
 // includable from C, C++, Objective-C and Objective-C++; Objective-C

@@ -56,11 +56,11 @@ overlay.
 
 ### Merge the base
 
-From the port's checkout, with commonUtils at `vendor/commonUtils`:
+From the port's checkout, with portUtils at `vendor/portUtils`:
 
 ```sh
-python3 vendor/commonUtils/apple/Ports/AppTemplate/scripts/cu_info_plist.py \
-    --base vendor/commonUtils/apple/Ports/AppTemplate/Info.base.plist \
+python3 vendor/portUtils/apple/Ports/AppTemplate/scripts/cu_info_plist.py \
+    --base vendor/portUtils/apple/Ports/AppTemplate/Info.base.plist \
     --overlay iosbuild/Info.port.plist \
     --define APP_NAME=MyGame --define 'EXECUTABLE=$(EXECUTABLE_NAME)' \
     --define 'BUNDLE_ID=$(PRODUCT_BUNDLE_IDENTIFIER)' --define VERSION=1.0 --define BUILD=1 \
@@ -207,12 +207,12 @@ test runs this exact text):
 
 ```python
 #!/usr/bin/env python3
-"""Run a test command on Simulators: commonUtils' shared harness with this port's defaults."""
+"""Run a test command on Simulators: portUtils' shared harness with this port's defaults."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "vendor/commonUtils/apple/Ports/AppTemplate/scripts"))
+sys.path.insert(0, str(ROOT / "vendor/portUtils/apple/Ports/AppTemplate/scripts"))
 import with_simulator  # noqa: E402
 
 if __name__ == "__main__":
@@ -223,11 +223,11 @@ With `purpose="tests/ios/with_simulator.py"` the Manager's ledger shows
 the same purpose as before. Two ports' unmodified harness tests
 (`tests/unit/test_with_simulator.py`, `tests/test_with_simulator.py`) pass
 against the wrapper (checked 2026-12-18 in a scratch port layout). Adjust the
-`vendor/commonUtils` path if the port mounts commonUtils elsewhere.
+`vendor/portUtils` path if the port mounts portUtils elsewhere.
 
 ## Adopt the template
 
-1. Mount commonUtils, for example as the submodule `vendor/commonUtils`.
+1. Mount portUtils, for example as the submodule `vendor/portUtils`.
 2. Move port-only keys into an overlay plist and generate `Info.plist` with
    `cu_info_plist.py`, or copy the base keys by hand into a checked-in plist.
 3. Point `CODE_SIGN_ENTITLEMENTS` (Xcode generator) or the signing script at

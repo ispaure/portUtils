@@ -1,4 +1,4 @@
-// commonUtils Apple ports: Input module umbrella header. See Input.md.
+// portUtils Apple ports: Input module umbrella header. See Input.md.
 // Includable from C, C++, Objective-C and Objective-C++.
 #ifndef CU_INPUT_H
 #define CU_INPUT_H

@@ -40,12 +40,12 @@ if words[:1] == ["list"]:
 
 # The thin wrapper a port keeps at tests/ios/with_simulator.py (AppTemplate.md).
 WRAPPER = '''#!/usr/bin/env python3
-"""Run a test command on Simulators: commonUtils' shared harness with this port's defaults."""
+"""Run a test command on Simulators: portUtils' shared harness with this port's defaults."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "vendor/commonUtils/apple/Ports/AppTemplate/scripts"))
+sys.path.insert(0, str(ROOT / "vendor/portUtils/apple/Ports/AppTemplate/scripts"))
 import with_simulator  # noqa: E402
 
 if __name__ == "__main__":
@@ -59,7 +59,7 @@ class Harness:
         self.log = self.folder / "leases.log"
         self.xcrun_log = self.folder / "xcrun.log"
         port = self.folder / "port"
-        vendor = port / "vendor/commonUtils/apple/Ports/AppTemplate"
+        vendor = port / "vendor/portUtils/apple/Ports/AppTemplate"
         vendor.mkdir(parents=True)
         (vendor / "scripts").symlink_to(SCRIPTS)
         self.wrapper = port / "tests/ios/with_simulator.py"

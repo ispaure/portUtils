@@ -1,7 +1,7 @@
 // Picture-frame math for a second display (an external monitor or TV): where
 // the game's picture goes and what it crops. Pure C, self-contained (C, C++,
 // Objective-C; any platform): engine code may include it by relative path
-// without the commonUtils include directories. The Apple frontend adds
+// without the portUtils include directories. The Apple frontend adds
 // CoreGraphics pointer mapping (apple/Ports/ExternalDisplay/include/
 // CUExternalDisplayGeometry.h); the Android one places its Presentation the
 // same way (android/Ports, ExternalDisplay).

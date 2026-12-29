@@ -1,7 +1,7 @@
 // Picture-frame math for an external display on Apple systems: the portable
 // frame and crop math (ports/ExternalDisplay/include/CUDisplayFit.h) plus
 // CoreGraphics pointer mapping. Self-contained (C, C++, Objective-C; macOS and
-// iOS): engine code may include it by relative path without the commonUtils
+// iOS): engine code may include it by relative path without the portUtils
 // include directories.
 #ifndef CU_EXTERNAL_DISPLAY_GEOMETRY_H
 #define CU_EXTERNAL_DISPLAY_GEOMETRY_H

@@ -68,7 +68,7 @@ never adds the same changes twice.
 
 ## Restore offer and erasing
 
-Every game gets this by moving its commonUtils pin, as long as it calls
+Every game gets this by moving its portUtils pin, as long as it calls
 `beforePlayFrom:` on every Play, whether sync is on or off (with nothing to do it
 calls `proceed` at once). Before Play, a device with no saves of its own (the
 layout's `hasSavesInFiles:`, from `savesFilter`; a shared options file alone is

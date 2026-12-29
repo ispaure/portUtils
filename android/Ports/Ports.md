@@ -20,7 +20,7 @@ CMake builds `libcu_ports.so` from the core and the JNI glue.
 ```kotlin
 // settings.gradle.kts
 include(":commonutils-ports")
-project(":commonutils-ports").projectDir = file("vendor/commonUtils/android/Ports")
+project(":commonutils-ports").projectDir = file("vendor/portUtils/android/Ports")
 
 // app/build.gradle.kts
 dependencies { implementation(project(":commonutils-ports")) }
