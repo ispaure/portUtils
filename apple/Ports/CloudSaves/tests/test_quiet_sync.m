@@ -1,6 +1,7 @@
 // Simulator test for quiet syncs and merging with a base: two devices (two save folders) share one simulated
 // iCloud. Each save is one number, a count that both add to and take from.
 // Build and run: CloudSaves/tests/run_tests.sh <scratch dir> <booted Simulator's UDID>
+#import <UIKit/UIKit.h>
 #import "CUCloudSaves.h"
 #import <CloudKit/CloudKit.h>
 #import <objc/runtime.h>
@@ -171,6 +172,42 @@ int main(void) {
         a.count = 31;
         [a sync];
         CHECK(a.count == 31);
+
+        // Sync is on until the player says otherwise; a Settings-bundle switch decides for itself.
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSString *key = [b.saves.configuration.defaultsPrefix stringByAppendingString:@"CloudSavesEnabled"];
+        CUCloudSavesConfiguration *config = b.saves.configuration;
+        [defaults setBool:NO forKey:key];
+        CHECK(!b.saves.enabled);
+        [defaults removeObjectForKey:key];
+        CHECK(b.saves.enabled);
+        config.followsAccountChanges = YES;
+        CHECK(!b.saves.enabled);
+        config.followsAccountChanges = NO;
+        config.enabledByDefault = NO;
+        CHECK(!b.saves.enabled);
+        config.enabledByDefault = YES;
+        [b sync];
+        b.count = 40;
+        [b sync];
+        CHECK([defaults objectForKey:key] == nil);
+        [a sync];
+        CHECK(a.count == 40 && b.count == 40);
+
+        // No iCloud account: a player who never chose plays on, one who turned sync on is told.
+        Method fetch = class_getInstanceMethod(NSClassFromString(@"CUFolderStore"), @selector(fetchAccount:));
+        IMP realFetch = method_setImplementation(fetch, imp_implementationWithBlock(
+            ^(id __unused store, void (^completion)(NSString *, NSError *)) { completion(nil, nil); }));
+        UIViewController *screen = [UIViewController new];
+        __block NSInteger played = 0;
+        [b.saves beforePlayFrom:screen canRestore:YES proceed:^{ ++played; }];
+        [b wait];
+        CHECK(played == 1);
+        [defaults setBool:YES forKey:key];
+        [b.saves beforePlayFrom:screen canRestore:YES proceed:^{ ++played; }];
+        [b wait];
+        CHECK(played == 1);
+        method_setImplementation(fetch, realFetch);
 
         [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
     }

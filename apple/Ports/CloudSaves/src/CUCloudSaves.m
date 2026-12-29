@@ -160,7 +160,11 @@ static void AfterPrompt(CUPrompt *_Nullable prompt, void (^start)(void)) {
             id<UIViewControllerTransitionCoordinatorContext> __unused context) { start(); }]) start();
 }
 
+#if TARGET_OS_MACCATALYST
+static NSString *DeviceModel(void) { return @"Mac"; }   // UIDevice says iPad
+#else
 static NSString *DeviceModel(void) { return UIDevice.currentDevice.model; }
+#endif
 #endif
 
 @implementation CUCloudSavesConfiguration
@@ -189,6 +193,7 @@ static NSString *DeviceModel(void) { return UIDevice.currentDevice.model; }
         _saveCountFormat = @"Saved games: %lu";
         _freshStartMarkerName = @".CUCloudSavesFreshStart";
         _offersRestore = YES;
+        _enabledByDefault = YES;
         _uploadInterval = 10;
         _retryDelay = 30;
     }
@@ -1066,8 +1071,15 @@ static CUCloudSaves *sharedSync;
     return self.available;
 }
 
+// The player (or the app, by a default it registered) has said whether to sync.
+- (BOOL)enabledWasChosen {
+    return [NSUserDefaults.standardUserDefaults objectForKey:self.enabledKey] != nil;
+}
+
 - (BOOL)enabled {
-    return self.availableInBuild && [NSUserDefaults.standardUserDefaults boolForKey:self.enabledKey];
+    if (!self.availableInBuild) return NO;
+    if (self.enabledWasChosen) return [NSUserDefaults.standardUserDefaults boolForKey:self.enabledKey];
+    return self.configuration.enabledByDefault && !self.configuration.followsAccountChanges;
 }
 
 - (BOOL)busy { return self.request != nil; }
@@ -1353,6 +1365,13 @@ static CUCloudSaves *sharedSync;
     self.presenter = nil;
 }
 
+// iCloud can't be reached before Play. A player who never chose to sync just plays on: many have no
+// iCloud account, or no connection. The others are told.
+- (void)failReaching:(NSError *)error {
+    if (self.proceed && !self.asked && !self.enabledWasChosen) [self passOn:error];
+    else [self finish:error];
+}
+
 // `erasedAt`: the erase of the record this sync ended with; remembered, so it is asked about only once.
 - (void)acknowledge:(CUSaveFiles *)files digest:(NSString *)digest account:(NSString *)account versions:(CUSaveVersions *)versions
            erasedAt:(nullable NSDate *)erasedAt {
@@ -1414,7 +1433,7 @@ static CUCloudSaves *sharedSync;
             [self finish:[self syncError:[self text:
                 @"The iCloud copy changed during sync. Check iCloud Saves again to review the latest copy."]]];
         } else if (error || !saved) {
-            [self finish:error ?: [self syncError:[self text:@"iCloud could not confirm the upload."]]];
+            [self failReaching:error ?: [self syncError:[self text:@"iCloud could not confirm the upload."]]];
         } else {
             [self log:[NSString stringWithFormat:@"iCloud saves uploaded (%lu files)", (unsigned long)files.count]];
             [self acknowledge:files digest:digest account:account versions:versions erasedAt:RecordErasedAt(record)];
@@ -1843,7 +1862,7 @@ static CUCloudSaves *sharedSync;
     CKRecordID *recordID = self.recordID, *previousID = self.previousRecordID;
     [self fetch:@[recordID, previousID] fields:nil completion:^(NSDictionary<CKRecordID *, CKRecord *> *records, NSError *error) {
         if (error) {
-            if (syncs) [self finish:error];
+            if (syncs) [self failReaching:error];
             else [self passOn:error];
             return;
         }
@@ -1954,7 +1973,7 @@ static CUCloudSaves *sharedSync;
             if (self.request != request) return;
             if (!account || failure) {
                 NSError *error = failure ?: [self syncError:[self text:@"Sign in to iCloud to sync saves."]];
-                if (syncs) [self finish:error];
+                if (syncs) [self failReaching:error];
                 else [self passOn:error];
                 return;
             }
@@ -1980,7 +1999,7 @@ static CUCloudSaves *sharedSync;
             [self fetch:@[recordID, previousID] fields:@[@"digest", @"device", @"savedAt", @"erasedAt", @"erasedBy"]
              completion:^(NSDictionary<CKRecordID *, CKRecord *> *records, NSError *error) {
                 if (error) {
-                    [self finish:error];
+                    [self failReaching:error];
                     return;
                 }
                 [self rememberErasedCopy:records[previousID]];

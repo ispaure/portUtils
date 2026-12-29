@@ -82,6 +82,10 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 // keep an existing app's names.
 @property(nonatomic, copy) NSString *defaultsPrefix;                  // "CU"
 @property(nonatomic, copy, nullable) NSString *enabledDefaultsKey;
+// Sync is on until the player turns it off, in a build that can sync; a stored
+// choice always counts. Not with followsAccountChanges: there the switch the
+// player sees decides, so give it (and registerDefaults:) the default instead.
+@property(nonatomic) BOOL enabledByDefault;                           // YES
 @property(nonatomic, copy, nullable) NSString *baselineDefaultsKey;
 @property(nonatomic, copy, nullable) NSString *errorDomain;           // "<prefix>CloudSaves"
 
@@ -179,7 +183,7 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 @property(nonatomic, readonly) CUCloudSavesConfiguration *configuration;
 // The build can sync: a container is configured and the signature allows it.
 @property(nonatomic, readonly) BOOL availableInBuild;
-// The player turned sync on for this device.
+// Sync is on for this device: the player's choice, else `enabledByDefault`.
 @property(nonatomic, readonly) BOOL enabled;
 // A sync is in progress.
 @property(nonatomic, readonly) BOOL busy;

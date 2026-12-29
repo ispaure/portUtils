@@ -66,6 +66,15 @@ lose nothing (for example keep the higher count), when:
 After combining, iCloud's copy becomes the base before the upload, so a failed upload
 never adds the same changes twice.
 
+## On by default
+
+In a build that can sync (`availableInBuild`), iCloud Saves is on until the player turns it off
+(`enabledByDefault`, YES). A stored choice always counts, including the off that **Start Fresh** and **This Device
+Only** store. A player who never chose and has no iCloud account, or no connection, plays on without a message; one who
+turned sync on is told, with **Play Offline**. What the devices disagree on is asked as always. With a Settings-bundle
+switch (`followsAccountChanges`) the switch decides: set its `DefaultValue` to true and register the same default, or it
+would show off while syncing.
+
 ## Restore offer and erasing
 
 Every game gets this by moving its portUtils pin, as long as it calls
