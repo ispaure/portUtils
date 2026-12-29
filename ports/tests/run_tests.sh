@@ -38,7 +38,11 @@ run test_mouse_set "$cc" -std=c11 "${sanitize[@]}" "$core/Input/tests/test_mouse
 run test_references "$cxx" -x c++ -std=c++17 "$core/Input/tests/test_references.cpp" -x none \
     "$out/cu_gyro.o" "$out/cu_input_math.o"
 rm -rf "$out/test_diagnostics_core.run" && mkdir "$out/test_diagnostics_core.run"
-run test_diagnostics_core "$cc" -std=c11 "${sanitize[@]}" "$core/Diagnostics/tests/test_diagnostics_core.c" \
+# glibc hides the POSIX calls the journal uses (nftw, strdup, clock_gettime) under strict C11.
+posix=()
+[ "$(uname)" = Darwin ] || posix=(-D_GNU_SOURCE)
+run test_diagnostics_core "$cc" -std=c11 ${posix[@]+"${posix[@]}"} "${sanitize[@]}" \
+    "$core/Diagnostics/tests/test_diagnostics_core.c" \
     "$core/Diagnostics/src/CUDiagnostics.c"
 run test_display_fit "$cc" -std=c11 -Wpedantic "$core/ExternalDisplay/tests/test_display_fit.c" -lm
 
