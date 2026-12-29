@@ -28,9 +28,21 @@ CU_EXPORT void CUCloudSavesUploadChanges(bool background);
 CU_EXTERN_C_END
 
 #ifdef __OBJC__
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#else
 #import <UIKit/UIKit.h>
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
+
+// What shows the prompts: a view controller, which presents them as alerts; in a native
+// Mac app (AppKit), a window, which shows them as sheets.
+#if TARGET_OS_OSX
+typedef NSWindow CUCloudSavesPresenter;
+#else
+typedef UIViewController CUCloudSavesPresenter;
+#endif
 
 // Combines this device's saves and iCloud's when both changed since the last
 // sync, instead of asking which to keep. `localDate` and `remoteDate` are when
@@ -176,7 +188,7 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 // Saves while iCloud keeps a copy that "This Device and iCloud" erased (as last
 // seen by a sync here). `canRestore` is NO once the game has read its saves
 // (a download then waits for the next launch).
-- (void)manageFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore;
+- (void)manageFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore;
 // Before the game starts: sync, then call `proceed` (also after "Play Offline").
 // Call it on every Play, whether sync is on or off: with nothing to do it
 // calls `proceed` at once. When this device holds no saves and iCloud does,
@@ -184,13 +196,13 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 // Start Fresh (leaves the fresh-start marker; sync stays off here). No offer
 // without an account, offline, in a build not signed for the container, after
 // a fresh start or erase on this device, or when `canRestore` is NO.
-- (void)beforePlayFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore proceed:(void (^)(void))proceed;
+- (void)beforePlayFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore proceed:(void (^)(void))proceed;
 // The same sync, in the background while the game runs, for games that set
 // `savesInstalled`: no progress and no error messages (a failure is logged and
 // tried again). It only asks what a sync can't decide: the restore offer of an
 // empty device, an erase on another device, two copies the game can't combine;
 // and only if `presenter` shows nothing else then, otherwise the next sync asks.
-- (void)syncQuietlyFrom:(nullable UIViewController *)presenter;
+- (void)syncQuietlyFrom:(nullable CUCloudSavesPresenter *)presenter;
 // Sync stopped until the player looks at it (-manageFrom:, Sync Now): the
 // iCloud account changed, or a question went unanswered.
 @property(nonatomic, readonly) BOOL needsReview;
@@ -207,10 +219,10 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 // own: the iCloud Saves menu (-manageFrom:) shows Restore Erased Saves while
 // it is there. `canErase` is NO once the game has read its saves (erasing then
 // waits for the next launch).
-- (void)eraseSavesFrom:(UIViewController *)presenter canErase:(BOOL)canErase;
+- (void)eraseSavesFrom:(CUCloudSavesPresenter *)presenter canErase:(BOOL)canErase;
 // The same, erasing only until -beforePlayFrom: has let the game start
 // (CULauncher's Saves & Progression page uses this one).
-- (void)eraseSavesFrom:(UIViewController *)presenter;
+- (void)eraseSavesFrom:(CUCloudSavesPresenter *)presenter;
 // "Erase Saved Games", localized.
 @property(nonatomic, readonly) NSString *eraseSavedGamesTitle;
 // -beforePlayFrom: called `proceed`: the game may have read its saves.

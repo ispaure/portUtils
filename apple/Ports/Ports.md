@@ -119,6 +119,9 @@ also needs the following on a Mac:
   CloudKit environment as the phone's app. Without one it stays off.
   `CloudSaves/tools/mac_signing.py` makes one and signs the app with it.
 
+CloudSaves also builds for a native macOS (AppKit) app, with a window as the presenter
+(`CloudSaves/CloudSaves.md`, "Macs"). The other modules are for UIKit apps.
+
 ## Compatibility rules
 
 - A port adopting a module keeps its stored data: every module lets the app

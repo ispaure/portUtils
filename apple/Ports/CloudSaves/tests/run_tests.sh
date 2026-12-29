@@ -1,5 +1,6 @@
 #!/bin/sh
-# Compile-checks CloudSaves for iOS device and Simulator, checks its headers
+# Compile-checks CloudSaves for iOS device and Simulator and for native macOS
+# (AppKit), checks its headers
 # from C and C++, and runs the snapshot host test on macOS.
 # With a booted Simulator's UDID, also runs the quiet-sync test there: two
 # devices sharing one simulated iCloud.
@@ -19,6 +20,11 @@ for sdk in iphoneos iphonesimulator; do
         xcrun -sdk "$sdk" clang -fobjc-arc -fmodules -target "$target" $warn -Wunguarded-availability $inc \
             -c "$src" -o "$out/$(basename "$src").$sdk.o"
     done
+done
+# A native macOS app: the prompts are sheets on a window.
+for src in "$ports"/CloudSaves/src/*.m "$ports"/CloudSaves/src/*.c; do
+    xcrun -sdk macosx clang -fobjc-arc -fmodules -target arm64-apple-macos11.0 $warn -Wunguarded-availability $inc \
+        -c "$src" -o "$out/$(basename "$src").macosx.o"
 done
 printf '#include "CUCloudSaves.h"\n#include "CUSaveSnapshot.h"\nstatic CUSaveSyncState cu_probe_state;\nint cu_probe(void) { return cu_save_choose(0, 0, 0, 0) + cu_save_offer(0, 0, 0, 0, 0) + (int)cu_save_step(cu_probe_state); }\n' > "$out/probe.c"
 cp "$out/probe.c" "$out/probe.cpp"

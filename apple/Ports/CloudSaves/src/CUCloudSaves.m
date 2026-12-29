@@ -5,6 +5,164 @@
 #import <CloudKit/CloudKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+#pragma mark Prompts
+
+// The prompts are UIKit alerts presented by a view controller, or, in a native Mac app, alert sheets on a window.
+// The functions below are the only place the two differ.
+#if TARGET_OS_OSX
+typedef NS_ENUM(NSInteger, CUPromptStyle) { CUPromptStyleDefault, CUPromptStyleCancel, CUPromptStyleDestructive };
+
+@interface CUPromptAction : NSObject
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic) CUPromptStyle style;
+@property(nonatomic, copy, nullable) void (^handler)(void);
+@end
+@implementation CUPromptAction
+@end
+
+@interface CUPrompt : NSObject
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, copy, nullable) NSString *message;
+@property(nonatomic, strong) NSMutableArray<CUPromptAction *> *actions;
+@property(nonatomic, strong, nullable) CUPromptAction *preferred;
+// While the sheet is up.
+@property(nonatomic, strong, nullable) NSAlert *alert;
+@property(nonatomic, weak, nullable) NSWindow *window;
+// Runs once the sheet closed without an answer (ClosePrompt).
+@property(nonatomic, copy, nullable) void (^closed)(void);
+@end
+@implementation CUPrompt
+@end
+
+static CUPrompt *NewPrompt(NSString *title, NSString *_Nullable message) {
+    CUPrompt *prompt = [CUPrompt new];
+    prompt.title = title;
+    prompt.message = message;
+    prompt.actions = [NSMutableArray array];
+    return prompt;
+}
+
+static CUPromptAction *AddChoice(CUPrompt *prompt, NSString *title, CUPromptStyle style, void (^_Nullable handler)(void)) {
+    CUPromptAction *action = [CUPromptAction new];
+    action.title = title;
+    action.style = style;
+    action.handler = handler;
+    [prompt.actions addObject:action];
+    return action;
+}
+
+static void Prefer(CUPrompt *prompt, CUPromptAction *action) { prompt.preferred = action; }
+
+// A window of the app that can show a sheet now or once it is restored.
+static BOOL OnScreen(NSWindow *_Nullable window) { return window && (window.visible || window.miniaturized); }
+
+static BOOL Showing(NSWindow *_Nullable window) { return window.attachedSheet != nil; }
+
+// The default button (Return) is the preferred choice, else the first that is neither Cancel nor destructive, else
+// Cancel; it comes first, at the right. Cancel also answers Escape.
+static void Show(CUPrompt *prompt, NSWindow *_Nullable window) {
+    if (!window || prompt.alert) return;
+    CUPromptAction *first = prompt.preferred;
+    for (CUPromptAction *action in prompt.actions)
+        if (!first && action.style == CUPromptStyleDefault) first = action;
+    for (CUPromptAction *action in prompt.actions)
+        if (!first && action.style == CUPromptStyleCancel) first = action;
+    NSMutableArray<CUPromptAction *> *order = [NSMutableArray arrayWithObject:first ?: prompt.actions.firstObject];
+    for (CUPromptAction *action in prompt.actions) if (![order containsObject:action]) [order addObject:action];
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = prompt.title;
+    alert.informativeText = prompt.message ?: @"";
+    for (CUPromptAction *action in order) {
+        NSButton *button = [alert addButtonWithTitle:action.title];
+        if (action.style == CUPromptStyleDestructive) button.hasDestructiveAction = YES;
+        if (action.style == CUPromptStyleCancel && action != order.firstObject) button.keyEquivalent = @"\e";
+    }
+    prompt.alert = alert;
+    prompt.window = window;
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        prompt.alert = nil;
+        void (^then)(void) = prompt.closed;
+        prompt.closed = nil;
+        NSInteger index = response - NSAlertFirstButtonReturn;
+        if (response == NSModalResponseAbort) then = then ?: ^{};
+        else if (index >= 0 && index < (NSInteger)order.count) then = order[(NSUInteger)index].handler;
+        // After the sheet has gone, so what follows can show its own.
+        if (then) dispatch_async(dispatch_get_main_queue(), then);
+    }];
+}
+
+static BOOL PromptIsUp(CUPrompt *_Nullable prompt) { return prompt.alert != nil; }
+
+// Closes `prompt` without an answer, then runs `then`.
+static void ClosePrompt(CUPrompt *_Nullable prompt, void (^then)(void)) {
+    NSAlert *alert = prompt.alert;
+    NSWindow *window = prompt.window;
+    if (!alert || !window) {
+        then();
+        return;
+    }
+    prompt.closed = then;
+    [window endSheet:alert.window returnCode:NSModalResponseAbort];
+}
+
+// Runs `start` once `prompt` has gone: an answered sheet has already closed when its handler runs.
+static void AfterPrompt(CUPrompt *_Nullable __unused prompt, void (^start)(void)) { start(); }
+
+static NSString *DeviceModel(void) { return @"Mac"; }
+#else
+typedef UIAlertController CUPrompt;
+typedef UIAlertAction CUPromptAction;
+typedef UIAlertActionStyle CUPromptStyle;
+static const CUPromptStyle CUPromptStyleDefault = UIAlertActionStyleDefault;
+static const CUPromptStyle CUPromptStyleCancel = UIAlertActionStyleCancel;
+static const CUPromptStyle CUPromptStyleDestructive = UIAlertActionStyleDestructive;
+
+static CUPrompt *NewPrompt(NSString *title, NSString *_Nullable message) {
+    return [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+}
+
+static CUPromptAction *AddChoice(CUPrompt *prompt, NSString *title, CUPromptStyle style, void (^_Nullable handler)(void)) {
+    UIAlertAction *action = [UIAlertAction actionWithTitle:title style:style handler:handler ? ^(UIAlertAction *__unused choice) {
+        handler();
+    } : nil];
+    [prompt addAction:action];
+    return action;
+}
+
+static void Prefer(CUPrompt *prompt, CUPromptAction *action) { prompt.preferredAction = action; }
+
+static BOOL OnScreen(UIViewController *_Nullable presenter) { return presenter.viewIfLoaded.window != nil; }
+
+static BOOL Showing(UIViewController *_Nullable presenter) { return presenter.presentedViewController != nil; }
+
+static void Show(CUPrompt *prompt, UIViewController *_Nullable presenter) {
+    [presenter presentViewController:prompt animated:YES completion:nil];
+}
+
+static BOOL PromptIsUp(CUPrompt *_Nullable prompt) { return prompt.presentingViewController != nil; }
+
+static void ClosePrompt(CUPrompt *_Nullable prompt, void (^then)(void)) {
+    if (!prompt.presentingViewController) {
+        then();
+        return;
+    }
+    // A quick answer can come while the prompt is still appearing: dismiss it once it is up.
+    void (^dismiss)(void) = ^{ [prompt dismissViewControllerAnimated:YES completion:then]; };
+    id<UIViewControllerTransitionCoordinator> transition = prompt.isBeingPresented ? prompt.transitionCoordinator : nil;
+    if (!transition || ![transition animateAlongsideTransition:nil completion:^(
+            id<UIViewControllerTransitionCoordinatorContext> __unused context) { dismiss(); }]) dismiss();
+}
+
+// Runs `start` once `prompt` has finished dismissing, so the presenter can present again.
+static void AfterPrompt(CUPrompt *_Nullable prompt, void (^start)(void)) {
+    id<UIViewControllerTransitionCoordinator> transition = prompt.transitionCoordinator;
+    if (!transition || ![transition animateAlongsideTransition:nil completion:^(
+            id<UIViewControllerTransitionCoordinatorContext> __unused context) { start(); }]) start();
+}
+
+static NSString *DeviceModel(void) { return UIDevice.currentDevice.model; }
+#endif
+
 @implementation CUCloudSavesConfiguration
 + (instancetype)configurationWithSaveRoot:(NSURL *)root layout:(id<CUSaveLayout>)layout {
     CUCloudSavesConfiguration *config = [self new];
@@ -39,7 +197,7 @@
 @end
 
 static BOOL ProfileListsContainer(NSString *container, BOOL simulatorAllowed) {
-#if TARGET_OS_MACCATALYST
+#if TARGET_OS_MACCATALYST || TARGET_OS_OSX
     // A Mac app outside the App Store always needs a profile for iCloud, so without one it is not signed for it.
     NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Contents/embedded.provisionprofile"];
     if (![NSFileManager.defaultManager fileExistsAtPath:path]) return NO;
@@ -765,8 +923,8 @@ static CUCloudSaves *sharedSync;
 @property(nonatomic, strong, nullable) id<CURecordStore> store;
 @property(nonatomic, strong, nullable) CKOperation *operation;
 @property(nonatomic, strong) CKRecordID *recordID, *previousRecordID;
-@property(nonatomic, weak, nullable) UIViewController *presenter;
-@property(nonatomic, strong, nullable) UIAlertController *waiting;
+@property(nonatomic, weak, nullable) CUCloudSavesPresenter *presenter;
+@property(nonatomic, strong, nullable) CUPrompt *waiting;
 @property(nonatomic, copy, nullable) void (^proceed)(void);
 // Runs once a sync is acknowledged, before it finishes (an erase's local step).
 @property(nonatomic, copy, nullable) BOOL (^afterSync)(NSError **error);
@@ -776,12 +934,19 @@ static CUCloudSaves *sharedSync;
 @property(nonatomic) BOOL quietly, asked;
 // This device's saves when the sync read them, and the copy it last synced (mergeWithBase).
 @property(nonatomic, copy, nullable) NSString *localDigest;
+// The iCloud account the last account check saw.
+@property(nonatomic, copy, nullable) NSString *knownAccount;
 @property(nonatomic, copy, nullable) CUSaveFiles *baseFiles;
 @property(nonatomic, readwrite) BOOL needsReview;
 @property(nonatomic) BOOL canRestore, checkedAvailability, available, simulated;
 @property(nonatomic, readwrite) BOOL playStarted;
 @property(nonatomic) CFTimeInterval nextCheck;
+#if TARGET_OS_OSX
+// A Mac app keeps running in the background: the activity only keeps App Nap from slowing the upload.
+@property(nonatomic, strong, nullable) id<NSObject> backgroundTask;
+#else
 @property(nonatomic) UIBackgroundTaskIdentifier backgroundTask;
+#endif
 @end
 
 @implementation CUCloudSaves
@@ -795,7 +960,9 @@ static CUCloudSaves *sharedSync;
 - (instancetype)initWithConfiguration:(CUCloudSavesConfiguration *)configuration {
     if ((self = [super init])) {
         _configuration = configuration;
+#if !TARGET_OS_OSX
         _backgroundTask = UIBackgroundTaskInvalid;
+#endif
         _recordID = [[CKRecordID alloc] initWithRecordName:configuration.recordName];
         _previousRecordID = [[CKRecordID alloc] initWithRecordName:configuration.previousRecordName ?:
             [configuration.recordName stringByAppendingString:@"-previous"]];
@@ -1019,16 +1186,38 @@ static CUCloudSaves *sharedSync;
 
 #pragma mark CloudKit
 
+// CloudKit also posts the notification when it first authorizes the app, as macOS does at a first sync:
+// only another account (or none) counts, compared with the one the last account check saw. Before any
+// check has answered there is nothing to compare: the sync in progress reads the account itself.
 - (void)accountChanged:(NSNotification *)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
-        self.needsReview = YES;
-        if (self.request) {
-            [self.operation cancel];
-            [self finish:[self syncError:[NSString stringWithFormat:
-                [self text:@"Your iCloud account changed. Check iCloud Saves in %@ before syncing again."],
-                [self text:self.configuration.settingsLocationName]]]];
-        }
+        NSString *known = self.knownAccount;
+        if (!known) return;
+        [self.store fetchAccount:^(NSString *account, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!error && [account isEqualToString:known]) return;
+                if (error && !IsCloudError(error, CKErrorNotAuthenticated)) return;   // try again at the next sync
+                self.knownAccount = account;
+                self.needsReview = YES;
+                if (self.request) {
+                    [self.operation cancel];
+                    [self finish:[self syncError:[NSString stringWithFormat:
+                        [self text:@"Your iCloud account changed. Check iCloud Saves in %@ before syncing again."],
+                        [self text:self.configuration.settingsLocationName]]]];
+                }
+            });
+        }];
     });
+}
+
+// The account, remembered for -accountChanged:.
+- (void)fetchAccount:(void (^)(NSString *_Nullable account, NSError *_Nullable error))completion {
+    [self.store fetchAccount:^(NSString *account, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (account && !error) self.knownAccount = account;
+        });
+        completion(account, error);
+    }];
 }
 
 - (void)prepareCloud {
@@ -1074,42 +1263,42 @@ static CUCloudSaves *sharedSync;
         }];
 }
 
-- (void)afterWaiting:(void (^)(UIViewController *))action {
-    UIAlertController *waiting = self.waiting;
+- (void)afterWaiting:(void (^)(CUCloudSavesPresenter *))action {
+    CUPrompt *waiting = self.waiting;
     self.waiting = nil;
-    __weak UIViewController *presenter = self.presenter;
-    void (^show)(void) = ^{ action(presenter.viewIfLoaded.window ? presenter : nil); };
-    if (!waiting.presentingViewController) {
+    __weak CUCloudSavesPresenter *presenter = self.presenter;
+    void (^show)(void) = ^{ action(OnScreen(presenter) ? presenter : nil); };
+    if (!PromptIsUp(waiting)) {
         show();
         return;
     }
-    // A quick answer can come while the progress alert is still appearing: dismiss it once it is up.
-    void (^dismiss)(void) = ^{ [waiting dismissViewControllerAnimated:YES completion:show]; };
-    id<UIViewControllerTransitionCoordinator> transition = waiting.isBeingPresented ? waiting.transitionCoordinator : nil;
-    if (!transition || ![transition animateAlongsideTransition:nil completion:^(
-            id<UIViewControllerTransitionCoordinatorContext> __unused context) { dismiss(); }]) dismiss();
+    ClosePrompt(waiting, show);
 }
 
-- (void)showWaiting:(NSString *)title cancel:(NSString *)cancel from:(UIViewController *)presenter
+- (void)showWaiting:(NSString *)title cancel:(NSString *)cancel from:(CUCloudSavesPresenter *)presenter
             handler:(void (^)(void))handler {
     NSUUID *request = self.request;
-    self.waiting = [UIAlertController alertControllerWithTitle:title message:nil
-        preferredStyle:UIAlertControllerStyleAlert];
-    [self.waiting addAction:[UIAlertAction actionWithTitle:cancel style:UIAlertActionStyleCancel
-        handler:^(UIAlertAction *__unused action) {
-            if (self.request != request) return;
-            self.presenter = nil;
-            [self.operation cancel];
-            [self finish:nil];
-            if (handler) handler();
-        }]];
-    [presenter presentViewController:self.waiting animated:YES completion:nil];
+    self.waiting = NewPrompt(title, nil);
+    AddChoice(self.waiting, cancel, CUPromptStyleCancel, ^{
+        if (self.request != request) return;
+        self.presenter = nil;
+        [self.operation cancel];
+        [self finish:nil];
+        if (handler) handler();
+    });
+    Show(self.waiting, presenter);
 }
 
 - (void)endBackgroundTask {
+#if TARGET_OS_OSX
+    id<NSObject> activity = self.backgroundTask;
+    self.backgroundTask = nil;
+    if (activity) [NSProcessInfo.processInfo endActivity:activity];
+#else
     UIBackgroundTaskIdentifier task = self.backgroundTask;
     self.backgroundTask = UIBackgroundTaskInvalid;
     if (task != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:task];
+#endif
 }
 
 - (void)finish:(NSError *)error {
@@ -1129,26 +1318,22 @@ static CUCloudSaves *sharedSync;
 
     void (^proceed)(void) = self.proceed;
     self.proceed = nil;
-    [self afterWaiting:^(UIViewController *presenter) {
+    [self afterWaiting:^(CUCloudSavesPresenter *presenter) {
         if (!presenter) return;
         if (!error && proceed) {
             proceed();
             return;
         }
-        UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:(error ? [self text:@"iCloud Saves"] : [self text:@"Saves synced"])
-            message:([self errorLabel:error] ?: [self text:@"This device and iCloud are up to date."])
-            preferredStyle:UIAlertControllerStyleAlert];
+        CUPrompt *alert = NewPrompt((error ? [self text:@"iCloud Saves"] : [self text:@"Saves synced"]),
+            ([self errorLabel:error] ?: [self text:@"This device and iCloud are up to date."]));
         if (error && proceed) {
-            [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Play Offline"] style:UIAlertActionStyleDefault
-                handler:^(UIAlertAction *__unused action) {
-                    self.needsReview = YES;
-                    proceed();
-                }]];
+            AddChoice(alert, [self text:@"Play Offline"], CUPromptStyleDefault, ^{
+                self.needsReview = YES;
+                proceed();
+            });
         }
-        [alert addAction:[UIAlertAction actionWithTitle:(error && proceed ? [self text:@"Cancel"] : [self text:@"OK"])
-            style:UIAlertActionStyleCancel handler:nil]];
-        if (!presenter.presentedViewController) [presenter presentViewController:alert animated:YES completion:nil];
+        AddChoice(alert, (error && proceed ? [self text:@"Cancel"] : [self text:@"OK"]), CUPromptStyleCancel, nil);
+        if (!Showing(presenter)) Show(alert, presenter);
     }];
     self.presenter = nil;
 }
@@ -1162,7 +1347,7 @@ static CUCloudSaves *sharedSync;
     self.request = nil;
     self.operation = nil;
     self.afterSync = nil;
-    [self afterWaiting:^(UIViewController *__unused presenter) {
+    [self afterWaiting:^(CUCloudSavesPresenter *__unused presenter) {
         if (proceed) proceed();
     }];
     self.presenter = nil;
@@ -1211,7 +1396,7 @@ static CUCloudSaves *sharedSync;
     const BOOL republish = erased && RecordErased(remote);
     record[@"digest"] = erased ? [ErasedDigestPrefix stringByAppendingString:digest] : digest;
     if (!republish) {
-        record[@"device"] = UIDevice.currentDevice.model;
+        record[@"device"] = DeviceModel();
         record[@"savedAt"] = erased ? NSDate.date : CUSaveLatestDate(versions) ?: NSDate.date;   // erased: when
     }
     if (config.mergeWithBase) {
@@ -1413,44 +1598,40 @@ static CUCloudSaves *sharedSync;
         localDate ? SaveDateLabel(localDate) : [self text:@"No saves"], device,
         remoteDate ? SaveDateLabel(remoteDate) : [self text:@"Date unavailable"]];
     NSUUID *request = self.request;
-    [self afterWaiting:^(UIViewController *presenter) {
+    [self afterWaiting:^(CUCloudSavesPresenter *presenter) {
         if (self.request != request) return;
-        if (!presenter || (self.quietly && presenter.presentedViewController)) {
+        if (!presenter || (self.quietly && Showing(presenter))) {
             [self finish:nil];
             return;
         }
         self.asked = YES;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[self text:@"Which saves should iCloud use?"]
-            message:message preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Keep This Device"] style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *__unused action) {
-                if (self.request != request) return;
-                // Keep the iCloud copy the player chose not to use.
-                [self readArchiveFor:remote completion:^(CUSaveFiles *files, CUSaveDates *dates, NSError *error) {
-                    NSError *failure = error;
-                    if (!files || !CUSaveInstallFilesWithDates(config.saveRoot, files, dates, CUSaveInstallBackup,
-                                                               config.layout, config.installOptions, &failure)) {
-                        [self finish:failure ?: [self syncError:[self text:@"The previous iCloud saves could not be backed up."]]];
-                        return;
-                    }
-                    [self upload:local digest:digest versions:versions account:account replacing:remote];
-                }];
-            }]];
-        [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Use iCloud Copy"] style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *__unused action) {
-                if (self.request == request) [self download:remote account:account keepingBackup:YES];
-            }]];
+        CUPrompt *alert = NewPrompt([self text:@"Which saves should iCloud use?"], message);
+        AddChoice(alert, [self text:@"Keep This Device"], CUPromptStyleDefault, ^{
+            if (self.request != request) return;
+            // Keep the iCloud copy the player chose not to use.
+            [self readArchiveFor:remote completion:^(CUSaveFiles *files, CUSaveDates *dates, NSError *error) {
+                NSError *failure = error;
+                if (!files || !CUSaveInstallFilesWithDates(config.saveRoot, files, dates, CUSaveInstallBackup,
+                                                           config.layout, config.installOptions, &failure)) {
+                    [self finish:failure ?: [self syncError:[self text:@"The previous iCloud saves could not be backed up."]]];
+                    return;
+                }
+                [self upload:local digest:digest versions:versions account:account replacing:remote];
+            }];
+        });
+        AddChoice(alert, [self text:@"Use iCloud Copy"], CUPromptStyleDefault, ^{
+            if (self.request == request) [self download:remote account:account keepingBackup:YES];
+        });
         void (^proceed)(void) = self.proceed;
-        [alert addAction:[UIAlertAction actionWithTitle:(proceed ? [self text:@"Play Offline"] : [self text:@"Cancel"])
-            style:UIAlertActionStyleCancel handler:^(UIAlertAction *__unused action) {
-                if (self.request != request) return;
-                self.request = nil;
-                self.operation = nil;
-                self.presenter = nil;
-                self.proceed = nil;
-                if (proceed) proceed();
-            }]];
-        [presenter presentViewController:alert animated:YES completion:nil];
+        AddChoice(alert, (proceed ? [self text:@"Play Offline"] : [self text:@"Cancel"]), CUPromptStyleCancel, ^{
+            if (self.request != request) return;
+            self.request = nil;
+            self.operation = nil;
+            self.presenter = nil;
+            self.proceed = nil;
+            if (proceed) proceed();
+        });
+        Show(alert, presenter);
     }];
 }
 
@@ -1483,40 +1664,35 @@ static CUCloudSaves *sharedSync;
         [self text:@"Use the New Game replaces this device’s saves, keeping them as a backup here. Keep This Device’s Saves uploads them to iCloud instead."] :
         [self text:@"Erase This Device resets it to a fresh install. Keep This Device’s Saves uploads them to iCloud instead."]];
     NSUUID *request = self.request;
-    [self afterWaiting:^(UIViewController *presenter) {
+    [self afterWaiting:^(CUCloudSavesPresenter *presenter) {
         if (self.request != request) return;
-        if (!presenter || (self.quietly && presenter.presentedViewController)) {
+        if (!presenter || (self.quietly && Showing(presenter))) {
             [self finish:nil];
             return;
         }
         self.asked = YES;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[self text:@"Erase Saved Games Here Too?"]
-            message:message preferredStyle:UIAlertControllerStyleAlert];
-        __weak UIAlertController *prompt = alert;
-        UIAlertAction *keep = [UIAlertAction actionWithTitle:[self text:@"Keep This Device’s Saves"]
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+        CUPrompt *alert = NewPrompt([self text:@"Erase Saved Games Here Too?"], message);
+        __weak CUPrompt *prompt = alert;
+        CUPromptAction *keep = AddChoice(alert, [self text:@"Keep This Device’s Saves"], CUPromptStyleDefault, ^{
+            if (self.request != request) return;
+            [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
                 if (self.request != request) return;
-                [self after:prompt from:presenter run:^(UIViewController *controller) {
+                self.presenter = controller;
+                [self upload:local digest:digest versions:versions account:account replacing:remote];
+            }];
+        });
+        if (newGame) {
+            AddChoice(alert, [self text:@"Use the New Game"], CUPromptStyleDefault, ^{
+                if (self.request != request) return;
+                [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
                     if (self.request != request) return;
                     self.presenter = controller;
-                    [self upload:local digest:digest versions:versions account:account replacing:remote];
+                    [self download:remote account:account keepingBackup:YES];
                 }];
-            }];
-        [alert addAction:keep];
-        if (newGame) {
-            [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Use the New Game"] style:UIAlertActionStyleDefault
-                handler:^(UIAlertAction *__unused action) {
-                    if (self.request != request) return;
-                    [self after:prompt from:presenter run:^(UIViewController *controller) {
-                        if (self.request != request) return;
-                        self.presenter = controller;
-                        [self download:remote account:account keepingBackup:YES];
-                    }];
-                }]];
-        } else [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Erase This Device"] style:UIAlertActionStyleDestructive
-            handler:^(UIAlertAction *__unused action) {
+            });
+        } else AddChoice(alert, [self text:@"Erase This Device"], CUPromptStyleDestructive, ^{
                 if (self.request != request) return;
-                [self after:prompt from:presenter run:^(UIViewController *controller) {
+                [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
                     if (self.request != request) return;
                     self.presenter = controller;
                     NSError *failure = nil;
@@ -1528,19 +1704,18 @@ static CUCloudSaves *sharedSync;
                     [self log:@"iCloud saves: erased here too, as on another device"];
                     [self download:remote account:account keepingBackup:NO];
                 }];
-            }]];
+            });
         void (^proceed)(void) = self.proceed;
-        [alert addAction:[UIAlertAction actionWithTitle:(proceed ? [self text:@"Play Offline"] : [self text:@"Cancel"])
-            style:UIAlertActionStyleCancel handler:^(UIAlertAction *__unused action) {
-                if (self.request != request) return;
-                self.request = nil;
-                self.operation = nil;
-                self.presenter = nil;
-                self.proceed = nil;
-                if (proceed) proceed();
-            }]];
-        alert.preferredAction = keep;
-        [presenter presentViewController:alert animated:YES completion:nil];
+        AddChoice(alert, (proceed ? [self text:@"Play Offline"] : [self text:@"Cancel"]), CUPromptStyleCancel, ^{
+            if (self.request != request) return;
+            self.request = nil;
+            self.operation = nil;
+            self.presenter = nil;
+            self.proceed = nil;
+            if (proceed) proceed();
+        });
+        Prefer(alert, keep);
+        Show(alert, presenter);
     }];
 }
 
@@ -1562,58 +1737,54 @@ static CUCloudSaves *sharedSync;
         [self text:@"Restoring replaces this device’s saves, keeping them as a backup on this device, and turns on iCloud Saves."] :
         [self text:@"Restore installs these saves and turns on iCloud Saves. Start Fresh keeps the iCloud copy and leaves iCloud Saves off on this device."]];
     NSUUID *request = self.request;
-    [self afterWaiting:^(UIViewController *presenter) {
+    [self afterWaiting:^(CUCloudSavesPresenter *presenter) {
         if (self.request != request) return;
-        if (!presenter || (self.quietly && presenter.presentedViewController)) {
+        if (!presenter || (self.quietly && Showing(presenter))) {
             [self finish:nil];
             return;
         }
         self.asked = YES;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:
-            (previous ? [self text:@"Restore Erased Saves?"] : [self text:@"Saves Found in iCloud"])
-            message:message preferredStyle:UIAlertControllerStyleAlert];
-        __weak UIAlertController *prompt = alert;
-        UIAlertAction *restore = [UIAlertAction actionWithTitle:[self text:@"Restore"] style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *__unused action) {
+        CUPrompt *alert = NewPrompt(
+            (previous ? [self text:@"Restore Erased Saves?"] : [self text:@"Saves Found in iCloud"]),
+            message);
+        __weak CUPrompt *prompt = alert;
+        CUPromptAction *restore = AddChoice(alert, [self text:@"Restore"], CUPromptStyleDefault, ^{
+            if (self.request != request) return;
+            // Once the offer has closed, so progress and any failure can be shown.
+            [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
                 if (self.request != request) return;
-                // Once the offer has closed, so progress and any failure can be shown.
-                [self after:prompt from:presenter run:^(UIViewController *controller) {
-                    if (self.request != request) return;
-                    self.presenter = controller;
-                    [self restore:files dates:dates source:source previous:previous remote:remote account:account];
-                }];
+                self.presenter = controller;
+                [self restore:files dates:dates source:source previous:previous remote:remote account:account];
             }];
-        [alert addAction:restore];
+        });
         void (^proceed)(void) = self.proceed;
         if (previous) {
-            [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Cancel"] style:UIAlertActionStyleCancel
-                handler:^(UIAlertAction *__unused action) {
-                    if (self.request != request) return;
-                    self.request = nil;
-                    self.operation = nil;
-                    self.presenter = nil;
-                    self.proceed = nil;
-                }]];
-            alert.preferredAction = restore;
-            [presenter presentViewController:alert animated:YES completion:nil];
-            return;
-        }
-        [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Start Fresh"] style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *__unused action) {
+            AddChoice(alert, [self text:@"Cancel"], CUPromptStyleCancel, ^{
                 if (self.request != request) return;
-                NSError *error = nil;
-                if (!CUSaveMarkFreshStart(config.saveRoot, config.freshStartMarkerName, &error))
-                    [self log:[NSString stringWithFormat:@"iCloud saves: fresh start not recorded: %@", error.localizedDescription]];
-                [self setEnabled:NO keepingBaseline:NO];
-                [self log:@"iCloud saves: starting fresh on this device"];
                 self.request = nil;
                 self.operation = nil;
                 self.presenter = nil;
                 self.proceed = nil;
-                if (proceed) proceed();
-            }]];
-        alert.preferredAction = restore;
-        [presenter presentViewController:alert animated:YES completion:nil];
+            });
+            Prefer(alert, restore);
+            Show(alert, presenter);
+            return;
+        }
+        AddChoice(alert, [self text:@"Start Fresh"], CUPromptStyleDefault, ^{
+            if (self.request != request) return;
+            NSError *error = nil;
+            if (!CUSaveMarkFreshStart(config.saveRoot, config.freshStartMarkerName, &error))
+                [self log:[NSString stringWithFormat:@"iCloud saves: fresh start not recorded: %@", error.localizedDescription]];
+            [self setEnabled:NO keepingBaseline:NO];
+            [self log:@"iCloud saves: starting fresh on this device"];
+            self.request = nil;
+            self.operation = nil;
+            self.presenter = nil;
+            self.proceed = nil;
+            if (proceed) proceed();
+        });
+        Prefer(alert, restore);
+        Show(alert, presenter);
     }];
 }
 
@@ -1739,7 +1910,7 @@ static CUCloudSaves *sharedSync;
 
 // `syncs`: sync as usual (sync is on). `offers`: before Play, an empty device first looks for saves
 // to offer (with `syncs` NO, that is all it does, and any failure plays on quietly).
-- (void)startFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore allowAccountChange:(BOOL)allowAccountChange
+- (void)startFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore allowAccountChange:(BOOL)allowAccountChange
            offers:(BOOL)offers syncs:(BOOL)syncs quietly:(BOOL)quietly proceed:(void (^)(void))proceed {
     if (self.request || !self.availableInBuild || (syncs && !self.enabled) || (!syncs && !offers)) return;
     [self prepareCloud];
@@ -1778,7 +1949,7 @@ static CUCloudSaves *sharedSync;
             }
         }];
     }
-    [self.store fetchAccount:^(NSString *account, NSError *failure) {
+    [self fetchAccount:^(NSString *account, NSError *failure) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.request != request) return;
             if (!account || failure) {
@@ -1822,12 +1993,12 @@ static CUCloudSaves *sharedSync;
 
 #pragma mark Erasing
 
-- (void)eraseFrom:(UIViewController *)presenter includingCloud:(BOOL)includeCloud {
+- (void)eraseFrom:(CUCloudSavesPresenter *)presenter includingCloud:(BOOL)includeCloud {
     CUCloudSavesConfiguration *config = self.configuration;
-    __weak UIViewController *owner = presenter;
+    __weak CUCloudSavesPresenter *owner = presenter;
     void (^erased)(NSString *) = ^(NSString *message) {
-        UIViewController *controller = owner;
-        if (controller.viewIfLoaded.window && !controller.presentedViewController)
+        CUCloudSavesPresenter *controller = owner;
+        if (OnScreen(controller) && !Showing(controller))
             [self presentNotice:[self text:@"Saved Games Erased"] message:message from:controller];
     };
     BOOL (^eraseHere)(NSError **) = ^BOOL(NSError **error) {
@@ -1879,7 +2050,7 @@ static CUCloudSaves *sharedSync;
     self.proceed = ^{ erased(done); };
     NSUUID *request = self.request;
     [self showWaiting:[self text:@"Erasing Saved Games"] cancel:[self text:@"Cancel"] from:presenter handler:nil];
-    [self.store fetchAccount:^(NSString *account, NSError *failure) {
+    [self fetchAccount:^(NSString *account, NSError *failure) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.request != request) return;
             if (!account || failure) {
@@ -1897,7 +2068,7 @@ static CUCloudSaves *sharedSync;
                 void (^publish)(void) = ^{
                     self.afterSync = eraseHere;
                     NSDate *now = NSDate.date;
-                    NSString *device = UIDevice.currentDevice.model;
+                    NSString *device = DeviceModel();
                     target[@"device"] = device;
                     target[@"savedAt"] = now;
                     target[@"erasedAt"] = now;
@@ -1937,31 +2108,27 @@ static CUCloudSaves *sharedSync;
 
 #pragma mark Entry points
 
-- (void)presentNotice:(NSString *)title message:(NSString *)message from:(UIViewController *)presenter {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:[self text:@"OK"] style:UIAlertActionStyleCancel handler:nil]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+- (void)presentNotice:(NSString *)title message:(NSString *)message from:(CUCloudSavesPresenter *)presenter {
+    CUPrompt *alert = NewPrompt(title, message);
+    AddChoice(alert, [self text:@"OK"], CUPromptStyleCancel, nil);
+    Show(alert, presenter);
 }
 
 // Runs `action` once `prompt` has finished dismissing, so it can present; with nil when `presenter` has
 // left its window.
-- (void)after:(UIAlertController *)prompt from:(UIViewController *)presenter
-          run:(void (^)(UIViewController *_Nullable))action {
-    __weak UIViewController *owner = presenter;
-    __weak UIAlertController *weakPrompt = prompt;
+- (void)after:(CUPrompt *)prompt from:(CUCloudSavesPresenter *)presenter
+          run:(void (^)(CUCloudSavesPresenter *_Nullable))action {
+    __weak CUCloudSavesPresenter *owner = presenter;
+    __weak CUPrompt *weakPrompt = prompt;
     dispatch_async(dispatch_get_main_queue(), ^{
-        id<UIViewControllerTransitionCoordinator> transition = weakPrompt.transitionCoordinator;
-        void (^start)(void) = ^{
-            UIViewController *controller = owner;
-            action(controller.viewIfLoaded.window ? controller : nil);
-        };
-        if (!transition || ![transition animateAlongsideTransition:nil completion:^(
-                id<UIViewControllerTransitionCoordinatorContext> __unused context) { start(); }]) start();
+        AfterPrompt(weakPrompt, ^{
+            CUCloudSavesPresenter *controller = owner;
+            action(OnScreen(controller) ? controller : nil);
+        });
     });
 }
 
-- (void)beforePlayFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore proceed:(void (^)(void))proceed {
+- (void)beforePlayFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore proceed:(void (^)(void))proceed {
     const BOOL enabled = self.enabled;
     void (^play)(void) = [proceed copy];
     proceed = ^{
@@ -1975,7 +2142,7 @@ static CUCloudSaves *sharedSync;
         proceed();
         return;
     }
-    if (presenter.presentedViewController) return;
+    if (Showing(presenter)) return;
     if (!self.request) {
         [self startFrom:presenter canRestore:canRestore allowAccountChange:NO offers:self.configuration.offersRestore
                   syncs:enabled quietly:NO proceed:proceed];
@@ -1985,7 +2152,7 @@ static CUCloudSaves *sharedSync;
     }
 }
 
-- (void)syncQuietlyFrom:(UIViewController *)presenter {
+- (void)syncQuietlyFrom:(CUCloudSavesPresenter *)presenter {
     CUCloudSavesConfiguration *config = self.configuration;
     if (!config.savesInstalled || self.request || !self.availableInBuild) return;
     const BOOL enabled = self.enabled;
@@ -1995,54 +2162,50 @@ static CUCloudSaves *sharedSync;
             proceed:nil];
 }
 
-- (void)manageFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore {
-    if (self.request || presenter.presentedViewController) return;
+- (void)manageFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore {
+    if (self.request || Showing(presenter)) return;
     if (!self.availableInBuild) {
         [self presentNotice:[self text:@"iCloud Saves unavailable"]
                     message:[self text:@"Install a build signed with the iCloud capability to sync saves."] from:presenter];
         return;
     }
     BOOL enabled = self.enabled;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[self text:@"iCloud Saves"]
-        message:enabled ? [self text:@"Sync is on for this device."] :
+    CUPrompt *alert = NewPrompt([self text:@"iCloud Saves"],
+            enabled ? [self text:@"Sync is on for this device."] :
             [self text:self.configuration.enableDescription ?:
-                @"Sync saved games across devices signed in to the same iCloud account."]
-        preferredStyle:UIAlertControllerStyleAlert];
-    __weak UIAlertController *prompt = alert;
+                @"Sync saved games across devices signed in to the same iCloud account."]);
+    __weak CUPrompt *prompt = alert;
     NSString *enabledKey = self.enabledKey;
-    [alert addAction:[UIAlertAction actionWithTitle:(enabled ? [self text:@"Sync Now"] : [self text:@"Turn On"])
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
-            [NSUserDefaults.standardUserDefaults setBool:YES forKey:enabledKey];
-            // Let UIKit finish dismissing this prompt before showing sync progress.
-            [self after:prompt from:presenter run:^(UIViewController *controller) {
-                if (controller) [self startFrom:controller canRestore:canRestore allowAccountChange:!enabled offers:NO syncs:YES quietly:NO proceed:nil];
-            }];
-        }]];
+    AddChoice(alert, (enabled ? [self text:@"Sync Now"] : [self text:@"Turn On"]), CUPromptStyleDefault, ^{
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:enabledKey];
+        // Let UIKit finish dismissing this prompt before showing sync progress.
+        [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
+            if (controller) [self startFrom:controller canRestore:canRestore allowAccountChange:!enabled offers:NO syncs:YES quietly:NO proceed:nil];
+        }];
+    });
     if (enabled) {
-        [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Turn Off on This Device"]
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
-                [NSUserDefaults.standardUserDefaults setBool:NO forKey:enabledKey];
-            }]];
+        AddChoice(alert, [self text:@"Turn Off on This Device"], CUPromptStyleDefault, ^{
+            [NSUserDefaults.standardUserDefaults setBool:NO forKey:enabledKey];
+        });
     }
     // The copy "This Device and iCloud" kept: never offered on its own, only here.
     if (self.hasErasedCopy) {
-        [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Restore Erased Saves"]
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
-                [self after:prompt from:presenter run:^(UIViewController *controller) {
-                    if (controller) [self restoreErasedFrom:controller canRestore:canRestore];
-                }];
-            }]];
+        AddChoice(alert, [self text:@"Restore Erased Saves"], CUPromptStyleDefault, ^{
+            [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
+                if (controller) [self restoreErasedFrom:controller canRestore:canRestore];
+            }];
+        });
     }
-    [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    AddChoice(alert, [self text:@"Cancel"], CUPromptStyleCancel, nil);
+    Show(alert, presenter);
 }
 
-- (void)eraseSavesFrom:(UIViewController *)presenter {
+- (void)eraseSavesFrom:(CUCloudSavesPresenter *)presenter {
     [self eraseSavesFrom:presenter canErase:!self.playStarted];
 }
 
-- (void)eraseSavesFrom:(UIViewController *)presenter canErase:(BOOL)canErase {
-    if (presenter.presentedViewController) return;
+- (void)eraseSavesFrom:(CUCloudSavesPresenter *)presenter canErase:(BOOL)canErase {
+    if (Showing(presenter)) return;
     if (self.request) {
         if (!self.presenter) [self presentNotice:[self text:@"iCloud upload in progress"]
                                          message:[self text:@"Try again when the upload finishes."] from:presenter];
@@ -2055,44 +2218,38 @@ static CUCloudSaves *sharedSync;
     }
     // Two short steps, so each fits an iPhone in landscape: what an erase does, then whether iCloud's copy goes too.
     const BOOL cloud = self.availableInBuild;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[self text:@"Erase Saved Games?"]
-        message:[self text:@"This resets the game to a fresh install: its saves and settings are erased. The launcher’s settings stay."]
-        preferredStyle:UIAlertControllerStyleAlert];
-    __weak UIAlertController *prompt = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:(cloud ? [self text:@"Erase…"] : [self text:@"Erase"])
-        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *__unused action) {
-            [self after:prompt from:presenter run:^(UIViewController *controller) {
-                if (!controller) return;
-                if (cloud) [self chooseEraseScopeFrom:controller];
-                else [self eraseFrom:controller includingCloud:NO];
-            }];
-        }]];
-    [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    CUPrompt *alert = NewPrompt([self text:@"Erase Saved Games?"],
+            [self text:@"This resets the game to a fresh install: its saves and settings are erased. The launcher’s settings stay."]);
+    __weak CUPrompt *prompt = alert;
+    AddChoice(alert, (cloud ? [self text:@"Erase…"] : [self text:@"Erase"]), CUPromptStyleDestructive, ^{
+        [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
+            if (!controller) return;
+            if (cloud) [self chooseEraseScopeFrom:controller];
+            else [self eraseFrom:controller includingCloud:NO];
+        }];
+    });
+    AddChoice(alert, [self text:@"Cancel"], CUPromptStyleCancel, nil);
+    Show(alert, presenter);
 }
 
-- (void)chooseEraseScopeFrom:(UIViewController *)presenter {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[self text:@"Erase the iCloud Copy Too?"]
-        message:[self text:@"This Device Only keeps it for your other devices and turns iCloud Saves off here. With This Device and iCloud, they ask before erasing theirs."]
-        preferredStyle:UIAlertControllerStyleAlert];
-    __weak UIAlertController *prompt = alert;
+- (void)chooseEraseScopeFrom:(CUCloudSavesPresenter *)presenter {
+    CUPrompt *alert = NewPrompt([self text:@"Erase the iCloud Copy Too?"],
+            [self text:@"This Device Only keeps it for your other devices and turns iCloud Saves off here. With This Device and iCloud, they ask before erasing theirs."]);
+    __weak CUPrompt *prompt = alert;
     // The safe choice first: iCloud keeps its copy.
-    UIAlertAction *only = [UIAlertAction actionWithTitle:[self text:@"This Device Only"] style:UIAlertActionStyleDestructive
-        handler:^(UIAlertAction *__unused action) {
-            [self after:prompt from:presenter run:^(UIViewController *controller) {
-                if (controller) [self eraseFrom:controller includingCloud:NO];
-            }];
+    CUPromptAction *only = AddChoice(alert, [self text:@"This Device Only"], CUPromptStyleDestructive, ^{
+        [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
+            if (controller) [self eraseFrom:controller includingCloud:NO];
         }];
-    [alert addAction:only];
-    [alert addAction:[UIAlertAction actionWithTitle:[self text:@"This Device and iCloud"]
-        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *__unused action) {
-            [self after:prompt from:presenter run:^(UIViewController *controller) {
-                if (controller && !self.request) [self eraseFrom:controller includingCloud:YES];
-            }];
-        }]];
-    [alert addAction:[UIAlertAction actionWithTitle:[self text:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-    alert.preferredAction = only;
-    [presenter presentViewController:alert animated:YES completion:nil];
+    });
+    AddChoice(alert, [self text:@"This Device and iCloud"], CUPromptStyleDestructive, ^{
+        [self after:prompt from:presenter run:^(CUCloudSavesPresenter *controller) {
+            if (controller && !self.request) [self eraseFrom:controller includingCloud:YES];
+        }];
+    });
+    AddChoice(alert, [self text:@"Cancel"], CUPromptStyleCancel, nil);
+    Prefer(alert, only);
+    Show(alert, presenter);
 }
 
 - (BOOL)seedSimulatedRecordWithFiles:(CUSaveFiles *)files device:(NSString *)device savedAt:(NSDate *)savedAt {
@@ -2117,8 +2274,8 @@ static CUCloudSaves *sharedSync;
 
 // Restore Erased Saves (the iCloud Saves menu): fetches the erased copy and the sync record, confirms, then
 // installs the copy, turns sync on and publishes it again.
-- (void)restoreErasedFrom:(UIViewController *)presenter canRestore:(BOOL)canRestore {
-    if (self.request || presenter.presentedViewController || !self.availableInBuild) return;
+- (void)restoreErasedFrom:(CUCloudSavesPresenter *)presenter canRestore:(BOOL)canRestore {
+    if (self.request || Showing(presenter) || !self.availableInBuild) return;
     if (!canRestore) {
         [self presentNotice:[self text:@"Restore Erased Saves"]
                     message:[self text:@"Close and reopen the app to load the iCloud saves before the game starts."]
@@ -2133,7 +2290,7 @@ static CUCloudSaves *sharedSync;
     self.proceed = nil;
     NSUUID *request = self.request;
     [self showWaiting:[self text:@"Syncing iCloud Saves"] cancel:[self text:@"Cancel"] from:presenter handler:nil];
-    [self.store fetchAccount:^(NSString *account, NSError *failure) {
+    [self fetchAccount:^(NSString *account, NSError *failure) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.request != request) return;
             if (!account || failure) {
@@ -2200,6 +2357,12 @@ static CUCloudSaves *sharedSync;
             return;
         }
     }
+#if TARGET_OS_OSX
+    if (background && !self.backgroundTask) {
+        self.backgroundTask = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                           reason:config.backgroundTaskName];
+    }
+#else
     if (background && self.backgroundTask == UIBackgroundTaskInvalid) {
         self.backgroundTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:config.backgroundTaskName
             expirationHandler:^{
@@ -2207,6 +2370,7 @@ static CUCloudSaves *sharedSync;
                 [self finish:[self syncError:[self text:@"The app was suspended before iCloud finished syncing."]]];
             }];
     }
+#endif
     // A game that reads its saves again can take what another device did meanwhile.
     if (!self.request) [self startFrom:nil canRestore:config.savesInstalled != nil allowAccountChange:NO offers:NO syncs:YES
                                quietly:NO proceed:nil];

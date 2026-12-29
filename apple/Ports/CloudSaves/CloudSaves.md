@@ -199,15 +199,30 @@ instead of CloudKit (Simulator builds only), and
    // to background:   CUCloudSavesUploadChanges(true);
    ```
 
-## Mac Catalyst
+## Macs
 
-`tools/mac_signing.py sign APP WORK VALUES.json` signs a Mac app made from the iPhone app for the same container.
-iCloud needs a Mac provisioning profile, which only Xcode's automatic signing creates, so the tool builds an empty app
-with the port's identifier (registering this Mac with the team), then signs the real one with that profile and names the
-container in its Info.plist. The profile is a development one: it shares the CloudKit development environment with
-development builds for phones, and the app opens only on registered Macs. A build without a profile keeps iCloud Saves
-off. A port whose Mac game is a separate program can put a Catalyst launcher in front of it: only that launcher needs the
-profile, and it syncs the save folder before starting the game and after it ends.
+A Mac app made from the iPhone app (Mac Catalyst) uses CloudSaves as on iOS. A native macOS app (AppKit) uses
+it too: `CUCloudSavesPresenter` is then an `NSWindow`, every prompt is an alert sheet on that window, and the
+background upload holds an `NSProcessInfo` activity, since a Mac app is not suspended. The window must be on
+screen or minimized when a call is made; without one, prompts are skipped as for a view controller that has
+left its window. On the sheets, Return answers the preferred choice (else the first that is neither Cancel nor
+destructive, else Cancel) and Escape answers Cancel. Swift does not import the presenter typedef: the methods
+take a `UIViewController` or an `NSWindow`. A Mac app ends at once when it quits: an app that wants its last
+changes in iCloud calls `CUCloudSavesUploadChanges(true)` when asked to quit and waits while `busy` is YES.
+
+`tools/mac_signing.py sign APP WORK VALUES.json [--platform catalyst|macos]` signs a Mac app for the
+phone's container: a Mac Catalyst app (the default) or, with `--platform macos`, a native macOS app.
+iCloud needs a Mac provisioning profile, which only Xcode's automatic signing creates, so the tool builds an
+empty app of the same kind with the port's identifier (registering this Mac with the team), then signs the real
+one with that profile and names the container in its Info.plist. The profile is a development one: it shares
+the CloudKit development environment with development builds for phones, and the app opens only on registered
+Macs. A build without a profile keeps iCloud Saves off. A port whose Mac game is a separate program can put a
+launcher in front of it: only that launcher needs the profile, and it syncs the save folder before starting the
+game and after it ends.
+
+CloudKit also posts `CKAccountChangedNotification` when it first authorizes an app, as macOS does at its first
+sync: CloudSaves treats it as an account change only when the account differs from the one its last account
+check saw.
 
 To test, give `recordName` and `defaultsPrefix` values of their own: one Mac can then stand in for several devices
 without touching the player's record.

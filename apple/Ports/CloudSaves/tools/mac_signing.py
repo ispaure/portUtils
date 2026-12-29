@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Sign a Mac Catalyst app for iCloud saves on the developer's own Macs.
+"""Sign a Mac app for iCloud saves on the developer's own Macs.
 
-    mac_signing.py sign APP WORK VALUES.json
+    mac_signing.py sign APP WORK VALUES.json [--platform catalyst|macos]
+
+APP is a Mac Catalyst app (the default) or, with ``--platform macos``, a native macOS (AppKit) app.
 
 VALUES holds what the port's build system knows: ``team``, ``bundle_id``, ``icloud_container`` and, optionally,
 ``authentication`` (xcodebuild's App Store Connect key arguments; without them Xcode uses its signed-in account).
@@ -24,10 +26,9 @@ G = {isa = PBXGroup; children = (F1, F2); sourceTree = "<group>"; };
 S = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B1); runOnlyForDeploymentPostprocessing = 0; };
 T = {isa = PBXNativeTarget; buildConfigurationList = L2; buildPhases = (S); buildRules = (); dependencies = (); name = Probe;
   productName = Probe; productReference = F2; productType = "com.apple.product-type.application"; };
-C1 = {isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; }; };
+C1 = {isa = XCBuildConfiguration; name = Release; buildSettings = { @SDK@ }; };
 C2 = {isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = Probe; GENERATE_INFOPLIST_FILE = YES;
-  SUPPORTS_MACCATALYST = YES; DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO; TARGETED_DEVICE_FAMILY = "1,2,6";
-  CODE_SIGN_ENTITLEMENTS = Probe.entitlements; ONLY_ACTIVE_ARCH = YES; }; };
+  @TARGET@ CODE_SIGN_ENTITLEMENTS = Probe.entitlements; ONLY_ACTIVE_ARCH = YES; }; };
 L1 = {isa = XCConfigurationList; buildConfigurations = (C1); defaultConfigurationName = Release; };
 L2 = {isa = XCConfigurationList; buildConfigurations = (C2); defaultConfigurationName = Release; };
 P = {isa = PBXProject; buildConfigurationList = L1; compatibilityVersion = "Xcode 14.0"; mainGroup = G; productRefGroup = G;
@@ -35,6 +36,13 @@ P = {isa = PBXProject; buildConfigurationList = L1; compatibilityVersion = "Xcod
 }; }
 """
 CONTAINERS = "com.apple.developer.icloud-container-identifiers"
+# Per platform: the probe's SDK settings, its target settings, and the destination it builds for.
+PLATFORMS = {
+    "catalyst": ("SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0;",
+                 'SUPPORTS_MACCATALYST = YES; DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO; TARGETED_DEVICE_FAMILY = "1,2,6";',
+                 "platform=macOS,arch=arm64,variant=Mac Catalyst"),
+    "macos": ("SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0;", "ENABLE_HARDENED_RUNTIME = YES;", "platform=macOS,arch=arm64"),
+}
 
 
 def entitlements(container):
@@ -42,16 +50,17 @@ def entitlements(container):
             "com.apple.developer.icloud-container-environment": "Development"}
 
 
-def probe(work, values):
+def probe(work, values, platform="catalyst"):
     """An empty signed app: its profile, entitlements and signing identity are the ones Xcode chose."""
+    sdk, target, destination = PLATFORMS[platform]
     shutil.rmtree(work / "probe", ignore_errors=True)
     folder = work / "probe"
     (folder / "Probe.xcodeproj").mkdir(parents=True)
-    (folder / "Probe.xcodeproj/project.pbxproj").write_text(PROJECT)
+    (folder / "Probe.xcodeproj/project.pbxproj").write_text(PROJECT.replace("@SDK@", sdk).replace("@TARGET@", target))
     (folder / "main.m").write_text("int main(void) { return 0; }\n")
     (folder / "Probe.entitlements").write_bytes(plistlib.dumps(entitlements(values["icloud_container"])))
     result = subprocess.run(["xcodebuild", "-project", folder / "Probe.xcodeproj", "-scheme", "Probe", "-configuration", "Release",
-        "-destination", "platform=macOS,arch=arm64,variant=Mac Catalyst", "-derivedDataPath", folder / "build",
+        "-destination", destination, "-derivedDataPath", folder / "build",
         "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration", *values.get("authentication", []),
         "CODE_SIGN_STYLE=Automatic", "CODE_SIGN_IDENTITY=Apple Development", "DEVELOPMENT_TEAM=" + values["team"],
         "PRODUCT_BUNDLE_IDENTIFIER=" + values["bundle_id"], "build"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -80,7 +89,7 @@ def identity(app, folder):
     return digest.split()[0].upper()
 
 
-def sign(app, work, values):
+def sign(app, work, values, platform="catalyst"):
     for name in ("team", "bundle_id", "icloud_container"):
         if not values.get(name):
             raise SystemExit(f"The signing values lack {name}")
@@ -89,7 +98,7 @@ def sign(app, work, values):
     if details["CFBundleIdentifier"] != values["bundle_id"]:
         raise SystemExit(f"The app is {details['CFBundleIdentifier']}, not {values['bundle_id']}")
     work.mkdir(parents=True, exist_ok=True)
-    model = probe(work, values)
+    model = probe(work, values, platform)
     details["CUCloudSavesContainer"] = values["icloud_container"]
     info.write_bytes(plistlib.dumps(details, fmt=plistlib.FMT_BINARY))
     profile = app / "Contents/embedded.provisionprofile"
@@ -113,8 +122,11 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("work", type=Path)
     parser.add_argument("values", type=Path)
+    parser.add_argument("--platform", choices=sorted(PLATFORMS), default="catalyst",
+                        help="what APP is: a Mac Catalyst app (default) or a native macOS app")
     options = parser.parse_args()
-    print(json.dumps(sign(options.app.resolve(), options.work.resolve(), json.loads(options.values.read_text())), indent=2))
+    print(json.dumps(sign(options.app.resolve(), options.work.resolve(), json.loads(options.values.read_text()),
+                          options.platform), indent=2))
 
 
 if __name__ == "__main__":
