@@ -2,8 +2,9 @@
 # Audio module checks (macOS host with Xcode):
 #   - device and Simulator compiles of the sources, -Wall -Wextra -Werror
 #   - the public header from C, C++, Objective-C and Objective-C++
-#   - host tests of the renderer (the real AUSpatialMixer, offline) and of
-#     LaunchMenu's CUSpatialAudio.h settings, with ASan and UBSan
+#   - host tests of the renderer (the real AUSpatialMixer, offline), of
+#     LaunchMenu's CUSpatialAudio.h settings and of CUCallPause's rules, with
+#     ASan and UBSan
 # Usage: apple/Ports/Audio/tests/run_tests.sh [scratch directory]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,7 +24,7 @@ for sdk in iphoneos iphonesimulator; do
             -c "$source" -o "$scratch/$(basename "$source").$sdk.o"
     done
     printf '#include "CUSpatialStereo.h"\nint main(void) { CUSpatialStereoDestroy(CUSpatialStereoCreate(48000, 0, false)); return 0; }\n' > "$scratch/headers.c"
-    printf '#include "CUSpatialStereo.h"\n#include "CUSpatialAudio.h"\nint main(void) { return CUSpatialAudioCurrentMode() == CUSpatialAudioModeApp && CUSpatialAudioRouteIsHeadphones(); }\n' > "$scratch/headers.m"
+    printf '#include "CUSpatialStereo.h"\n#include "CUSpatialAudio.h"\n#include "CUCallPause.h"\nint main(void) { [CUCallPause.shared start]; return CUSpatialAudioCurrentMode() == CUSpatialAudioModeApp && CUSpatialAudioRouteIsHeadphones(); }\n' > "$scratch/headers.m"
     cp "$scratch/headers.c" "$scratch/headers.cpp"
     cp "$scratch/headers.m" "$scratch/headers.mm"
     xcrun -sdk "$sdk" clang -std=c11 -target "$target" $warnings -Wpedantic $includes -c "$scratch/headers.c" -o "$scratch/h.c.o"
@@ -32,8 +33,8 @@ for sdk in iphoneos iphonesimulator; do
         -c "$scratch/headers.m" -o "$scratch/h.m.o"
     xcrun -sdk "$sdk" clang++ -std=c++17 -fobjc-arc -fmodules -fcxx-modules -target "$target" $warnings $includes \
         -c "$scratch/headers.mm" -o "$scratch/h.mm.o"
-    xcrun -sdk "$sdk" clang -fobjc-arc -target "$target" "$scratch/CUSpatialStereo.m.$sdk.o" "$scratch/h.m.o" \
-        -framework Foundation -framework AudioToolbox -framework AVFAudio -o "$scratch/link.$sdk"
+    xcrun -sdk "$sdk" clang -fobjc-arc -target "$target" "$scratch/CUSpatialStereo.m.$sdk.o" "$scratch/CUCallPause.m.$sdk.o" \
+        "$scratch/h.m.o" -framework UIKit -framework Foundation -framework AudioToolbox -framework AVFAudio -o "$scratch/link.$sdk"
     echo "$sdk: sources and headers compile and link"
 done
 
@@ -43,4 +44,7 @@ mkdir -p "$CFFIXED_USER_HOME"
 xcrun clang -fobjc-arc -fmodules $warnings $sanitize $includes "$module/src/CUSpatialStereo.m" \
     "$here/test_spatial_stereo.m" -framework Foundation -framework AudioToolbox -o "$scratch/spatial"
 "$scratch/spatial"
+xcrun clang -fobjc-arc -fmodules $warnings $sanitize $includes "$module/src/CUCallPause.m" \
+    "$here/test_call_pause.m" -framework Foundation -o "$scratch/calls"
+"$scratch/calls"
 echo "audio: all checks passed ($scratch)"

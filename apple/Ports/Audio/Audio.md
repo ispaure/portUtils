@@ -4,7 +4,8 @@ For developers of the iOS game ports. After reading this you know who plays a
 port's sound in spatial audio on AirPods (iOS, or the port), and you can make the
 port render it itself: its stereo mix from two virtual speakers in front of the
 player, which stay in place as they turn their head, switched by "Spatial audio" in
-the launcher's Sound section.
+the launcher's Sound section. You can also make a call pause the game
+([Calls and alarms](#calls-and-alarms-cucallpause)).
 
 The session rules every port follows (Ambient, the silent switch, other apps' music)
 are in [Ports.md, "Audio"](../Ports.md#audio) and `LaunchMenu/include/CUAudioSession.h`.
@@ -88,6 +89,27 @@ The launcher shows the switch by itself in `CUSpatialAudioModeApp`. Translated
 ports add "Spatial audio", its note and the system note (both in
 `CULauncher.m`, `buildSoundSection`) to their strings table.
 
+## Calls and alarms: CUCallPause
+
+iOS shows a call as a banner while the phone is in use, and the app stays active: the
+call takes the sound, and nothing pauses the game. `CUCallPause.h` holds it.
+
+1. Compile `apple/Ports/Audio/src/CUCallPause.m` (ARC). Link `AVFAudio` and `UIKit`.
+2. At launch set `changed` and call `start`. In `changed`, keep the output closed
+   while `soundTaken`, and let the game stand still while it plays and `held`. Use the
+   port's own way of standing still, the one for leaving the app, or the game's pause
+   menu. A game played with others online goes on: only its sound stops.
+3. Show that the game is paused, and call `goOn` when the player taps or presses a
+   button. The end of the call does not do it: they may still be busy. A port that
+   opens the game's own pause menu calls `goOn` once the menu is up.
+4. Call `goOn` as play starts, so that a call in the launcher holds nothing.
+
+Leaving the app stays the port's own business (`UIApplicationWillResignActive`): the
+game stands still for either reason, and goes on when neither is left. Coming back
+clears both properties, in whichever order the observers run.
+
+Headphones that are unplugged are no call, and are not reported here.
+
 ## Verification
 
 `tests/run_tests.sh <out>` compiles the module for iOS device and Simulator with
@@ -96,5 +118,5 @@ Objective-C++, and runs the host tests on macOS with ASan and UBSan: the real
 `AUSpatialMixer` rendered offline (untouched while inactive, a left-only tone
 reaching both ears with the left one louder, energy kept, a click-free fade back to
 the exact input, the three sample formats agreeing, slices longer than the maximum)
-and the settings in `CUSpatialAudio.h`. How it sounds, head tracking, the personal
+the settings in `CUSpatialAudio.h`, and the rules of `CUCallPause`. A real call, how it sounds, head tracking, the personal
 profile and the Control Center switch need AirPods on a device.

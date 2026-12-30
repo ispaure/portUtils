@@ -28,7 +28,8 @@ a shared interface.
 
 ## Keep the library generic
 
-portUtils is vendored by many game ports and apps, and it names none of them.
+portUtils is vendored by many game ports and apps, and it names none of them: no game
+title, abbreviation of one, character, studio, engine nickname or repository name.
 
 - Code, comments, tests, fixtures, docs, commit messages and branch names describe
   behaviour, not who uses it: write "default" or "for games that list saves by file
