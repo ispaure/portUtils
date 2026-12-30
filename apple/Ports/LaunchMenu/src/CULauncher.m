@@ -7,6 +7,7 @@
 #import "CUPowerSaving.h"
 #import "CUSpatialAudio.h"
 #import "CUInputDevices.h"
+#import "CUTouchHaptics.h"
 #import "CUInputIcons.h"
 #import "CUMenuNavigation.h"
 
@@ -214,14 +215,34 @@ static NSString *CategoryIcon(CUSettingsCategory category) {
 - (void)navigationFrame;
 - (void)menuEvent:(CUMenuEvent)event;
 - (void)showSettingsAt:(nullable NSString *)focus;
+- (BOOL)showsHapticStrengthSetting;
 @end
 
 #pragma mark - Builder
 
 @interface CULauncherBuilder ()
 - (instancetype)initWithLauncher:(CULauncher *)launcher;
-@property(nonatomic) BOOL placedEraseSavedGames;
+@property(nonatomic) BOOL placedEraseSavedGames, placedHapticStrength;
 @end
+
+// The Input module's touch haptics (CUTouchHaptics), found at run time so LaunchMenu
+// links without it; the Haptic strength row needs it compiled into the app.
+@protocol CULauncherTouchHaptics <NSObject>
++ (nullable id)shared;
++ (BOOL)available;
+- (void)setStrength:(CUTouchHapticStrength)strength;
+- (void)playSample;
+@end
+
+// The shared touch haptics on a device that has them, else nil.
+static id<CULauncherTouchHaptics> CULauncherTouchHaptics(void) {
+    Class<CULauncherTouchHaptics> haptics = (Class<CULauncherTouchHaptics>)NSClassFromString(@"CUTouchHaptics");
+    if (![haptics respondsToSelector:@selector(available)] || ![haptics respondsToSelector:@selector(shared)] ||
+        ![haptics available]) return nil;
+    id shared = [haptics shared];
+    return [shared respondsToSelector:@selector(setStrength:)] && [shared respondsToSelector:@selector(playSample)] ?
+        shared : nil;
+}
 
 // The CloudSaves module (CUCloudSaves), found at run time so LaunchMenu links without it.
 @protocol CULauncherSavesEraser <NSObject>
@@ -257,6 +278,14 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     return [self button:saves.eraseSavedGamesTitle icon:@"trash" action:^(CULauncher *launcher, UIButton *__unused button) {
         [CULauncherSavesEraser() eraseSavesFrom:launcher];
     }];
+}
+
+- (UIButton *)hapticStrength {
+    if (self.placedHapticStrength || ![self.launcher showsHapticStrengthSetting]) return nil;
+    self.placedHapticStrength = YES;
+    return [self choice:@"Haptic strength" key:CUTouchHapticsStrengthKey
+                 values:@[@(CU_TOUCH_STRENGTH_NORMAL), @(CU_TOUCH_STRENGTH_STRONG), @(CU_TOUCH_STRENGTH_MAXIMUM)]
+                 titles:@[@"Normal", @"Strong", @"Maximum"]];
 }
 
 - (UIButton *)choice:(NSString *)label key:(NSString *)key values:(NSArray *)values titles:(NSArray<NSString *> *)titles {
@@ -1370,6 +1399,8 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     // "Display & Sound" always holds the shared Sound section (CUAudioSession.h).
     if (category == CUSettingsCategoryDisplay && ([self showsSilentModeSetting] || [self showsPowerSavingSetting] ||
                                                    [self showsFrameCounterSetting])) return YES;
+    // "Touch" holds the shared Haptic strength for apps that offer it.
+    if (category == CUSettingsCategoryTouch && [self showsHapticStrengthSetting]) return YES;
     return ![self.delegate respondsToSelector:@selector(launcher:showsCategory:)] ||
         [self.delegate launcher:self showsCategory:category];
 }
@@ -1387,6 +1418,20 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 - (BOOL)showsFrameCounterSetting {
     return [self.delegate respondsToSelector:@selector(launcherShowsFrameCounterSetting:)] &&
         [self.delegate launcherShowsFrameCounterSetting:self];
+}
+
+// Opted in, with CUTouchHaptics compiled in, on a device with a Taptic Engine (not an iPad).
+- (BOOL)showsHapticStrengthSetting {
+    return [self.delegate respondsToSelector:@selector(launcherShowsHapticStrengthSetting:)] &&
+        [self.delegate launcherShowsHapticStrengthSetting:self] && CULauncherTouchHaptics() != nil;
+}
+
+// The Haptics section (CUTouchHaptics.h) at the end of "Touch", unless the app placed the row itself.
+- (void)buildHapticsSection {
+    [self.builder section:@"Haptics"];
+    [self.builder hapticStrength];
+    [self.builder note:@"How hard the screen taps back when you use the touch controls and menus. If taps feel "
+                        "faint, try Strong or Maximum. Controller vibration is separate."];
 }
 
 // The Frame Rate section (CUFrameCounter.h), before Battery, for apps that count their frames with it.
@@ -1454,6 +1499,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     if ([self showsSilentModeSetting] && CUSpatialAudioCurrentMode() == CUSpatialAudioModeApp)
         draft[CUSpatialAudioKey] = @(CUSpatialAudioEnabled());
     if ([self showsFrameCounterSetting]) draft[CUFrameCounterKey] = @(CUFrameCounterEnabled());
+    if ([self showsHapticStrengthSetting]) draft[CUTouchHapticsStrengthKey] = @(CUTouchHapticsStoredStrength());
     if ([self showsPowerSavingSetting]) draft[CUPowerSavingKey] = @(CUPowerSavingEnabled());
     self.invalidOptions = invalid;
     self.draft = draft;
@@ -1501,10 +1547,12 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
         return;
     }
     NSUInteger categoryEnd = self.focusable.count;
-    self.builder.placedEraseSavedGames = NO;
+    self.builder.placedEraseSavedGames = self.builder.placedHapticStrength = NO;
     [self.delegate launcher:self buildCategory:self.category builder:self.builder];
     // Every game that syncs saves with CloudSaves gets Erase Saved Games at the end of the page.
     if (self.category == CUSettingsCategoryProgression && self.offersEraseSavedGames) [self.builder eraseSavedGames];
+    if (self.category == CUSettingsCategoryTouch && [self showsHapticStrengthSetting] && !self.builder.placedHapticStrength)
+        [self buildHapticsSection];
     if (self.category == CUSettingsCategoryDisplay && [self showsFrameCounterSetting]) [self buildFrameCounterSection];
     if (self.category == CUSettingsCategoryDisplay && [self showsPowerSavingSetting]) [self buildPowerSavingSection];
     if (self.category == CUSettingsCategoryDisplay && [self showsSilentModeSetting]) [self buildSoundSection];
@@ -1617,6 +1665,14 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     if (counter && ![counter isEqual:self.savedOptions[CUFrameCounterKey]]) {
         [NSUserDefaults.standardUserDefaults setBool:counter.boolValue forKey:CUFrameCounterKey];
         [NSNotificationCenter.defaultCenter postNotificationName:CUFrameCounterDidChangeNotification object:nil];
+        changed = YES;
+    }
+    NSNumber *strength = self.draft[CUTouchHapticsStrengthKey];
+    if (strength && ![strength isEqual:self.savedOptions[CUTouchHapticsStrengthKey]]) {
+        // Saved, applied and posted by the module; then a tap at the new strength.
+        id<CULauncherTouchHaptics> haptics = CULauncherTouchHaptics();
+        [haptics setStrength:cu_touch_strength_from_value(strength.longValue)];
+        [haptics playSample];
         changed = YES;
     }
     NSNumber *power = self.draft[CUPowerSavingKey];

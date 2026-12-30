@@ -21,14 +21,15 @@ behind `@available`; otherwise the module takes its earlier path.
 | Common | `CUPortsBase.h` (in `ports/Common`): C linkage, export and nullability macros, SDK checks | header only | |
 | [CloudSaves](CloudSaves/CloudSaves.md) | iCloud save sync with conflict choice, restore offer for empty devices, erase and backups | `CUCloudSaves.m`, `CUSaveSnapshot.m`, `cu_save_choose.c` | CloudKit, UIKit |
 | [ExternalDisplay](ExternalDisplay/ExternalDisplay.md) | Game picture on an external display, launcher mirroring | `CUExternalDisplay.m` | UIKit, QuartzCore, Metal |
-| [LaunchMenu](LaunchMenu/LaunchMenu.md) | Launcher, settings categories, pause quick settings, fold layout; `CUAudioSession.h`, the audio standard (below); `CUPowerSaving.h`, a 30 fps cap in Low Power Mode or heat; `CUFrameCounter.h`, a frame counter over the game | `CULauncher.m`, `CULaunchLayout.c`, `CUFrameCounter.m` for the counter + Input menu navigation | UIKit, GameController, UniformTypeIdentifiers, AVFAudio |
+| [LaunchMenu](LaunchMenu/LaunchMenu.md) | Launcher, settings categories, pause quick settings, fold layout; `CUAudioSession.h`, the audio standard (below); `CUPowerSaving.h`, a 30 fps cap in Low Power Mode or heat; `CUFrameCounter.h`, a frame counter over the game; the shared haptic strength row in Touch | `CULauncher.m`, `CULaunchLayout.c`, `CUFrameCounter.m` for the counter + Input menu navigation | UIKit, GameController, UniformTypeIdentifiers, AVFAudio |
 | [Audio](Audio/Audio.md) | Spatial audio the port renders itself (`CUSpatialStereo`, AUSpatialMixer, head tracking); who spatializes is in LaunchMenu's `CUSpatialAudio.h` | `CUSpatialStereo.m` | AudioToolbox, AVFAudio |
-| [Input](Input/Input.md) | Controllers, keyboard, mouse, haptics, gyro, bindings, menu navigation, touch layouts | per service | GameController, CoreHaptics, CoreMotion |
+| [Input](Input/Input.md) | Controllers, keyboard, mouse, haptics (touch haptics with a shared strength: Normal, Strong, Maximum), gyro, bindings, menu navigation, touch layouts | per service | GameController, CoreHaptics, CoreMotion |
 | [Diagnostics](Diagnostics/Diagnostics.md) | Crash-safe session journal and shareable reports | core `CUDiagnostics.c`, `CUDiagnosticsSession.m` | Foundation, UIKit |
 | [RetailImport](RetailImport/RetailImport.md) | Importing and verifying the player's own game files | `CURetailImport.m` | Foundation |
 | [AppTemplate](AppTemplate/AppTemplate.md) | Info.plist base, entitlements, build scripts, Simulator lease harness | plist, Python | |
 
-Dependencies: LaunchMenu uses Input (`CUInputDevices`, `CUMenuNavigation`). Audio
+Dependencies: LaunchMenu uses Input (`CUInputDevices`, `CUMenuNavigation`; `CUTouchHaptics`
+when the app compiles it, found at run time). Audio
 includes LaunchMenu's header-only `CUSpatialAudio.h`. Every
 module uses Common. Input, Diagnostics and ExternalDisplay compile their core files
 from `ports/` too (see each guide). Nothing else depends on another module.

@@ -125,6 +125,12 @@ CU_EXPORT NSArray<NSNumber *> *CUSettingsAllCategories(void);
 // pause settings. Saves & Progression adds it at the end of the page by
 // itself: call this only to place it elsewhere on that page.
 - (nullable UIButton *)eraseSavedGames;
+// "Haptic strength" (CUTouchHaptics.h: Normal, Strong, Maximum), when the app
+// opts in with launcherShowsHapticStrengthSetting:; nil otherwise, on a device
+// without a Taptic Engine, or once placed. Touch adds it in a Haptics section at
+// the end of the page by itself: call this only to place it among the app's own
+// touch rows (for example under its haptics switch).
+- (nullable UIButton *)hapticStrength;
 @end
 
 @protocol CULauncherDelegate <NSObject>
@@ -147,6 +153,12 @@ CU_EXPORT NSArray<NSNumber *> *CUSettingsAllCategories(void);
 // section of "Display & Sound", before Battery (default: NO). Return YES once the
 // app calls CUFrameCounterFrame and CUFrameCounterShow.
 - (BOOL)launcherShowsFrameCounterSetting:(CULauncher *)launcher;
+// Show the shared "Haptic strength" setting (CUTouchHaptics.h) in "Touch", which
+// is then always shown (default: NO). Return YES once the app plays its touch
+// haptics through CUTouchHaptics (compiled in; LaunchMenu finds it at run time).
+// It is left out on devices without a Taptic Engine, such as iPads. Changing it
+// plays a sample tap at the new strength.
+- (BOOL)launcherShowsHapticStrengthSetting:(CULauncher *)launcher;
 // The subtitle under a category in the single-column index.
 - (nullable NSString *)launcher:(CULauncher *)launcher summaryForCategory:(CUSettingsCategory)category;
 // Before each build of the home page (also when it returns from a pushed page

@@ -21,4 +21,6 @@ run() { # name compiler-args...
 # The C core's own tests (gyro, menu navigation, touch layouts): ports/tests/run_tests.sh.
 run test_bindings -fobjc-arc -fmodules "$here/tests/test_bindings.m" "$here/src/CUControllerBindings.m" \
     -framework Foundation -framework GameController
+run test_touch_haptics -fobjc-arc -fmodules -fsanitize=address,undefined "$here/tests/test_touch_haptics.m" \
+    -framework Foundation
 exit $status

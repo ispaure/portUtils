@@ -45,7 +45,7 @@ Naming:
    | Menu navigation | `ports/Input/src/cu_menu_nav.c`, `src/CUMenuNavigation.m` |
    | Device monitor, pointer lock, gamepad snapshot | `src/CUInputDevices.m` |
    | Controller haptics | `src/CUControllerHaptics.m` |
-   | Touch haptics | `src/CUTouchHaptics.m` |
+   | Touch haptics | `src/CUTouchHaptics.m` (links Core Haptics, for the Maximum strength) |
    | Per-controller bindings | `src/CUControllerBindings.m` |
    | Touch-control layouts | `ports/Input/src/cu_touch_layout.c` |
 
@@ -214,6 +214,47 @@ target_link_libraries(game PRIVATE "-framework GameController" "-framework CoreM
 - C API (any thread): `CUTouchHapticsSetEnabled`, `CUTouchHapticsPrepare`,
   `CUTouchHapticsImpact(style, intensity)` (an intensity below 0 plays the default),
   `CUTouchHapticsSelection` and `CUTouchHapticsNotify`.
+- Strength, for devices whose taps feel faint: the player's choice of Normal, Strong or
+  Maximum (`CUTouchHapticStrength`, stored values 0, 1 and 2), the same in every app under
+  `CUTouchHapticsStrengthKey` (`"CUTouchHapticsStrength"`, an NSNumber in the standard
+  user defaults, Normal when unset or unreadable). The shared object reads it when it is
+  created and again on every defaults change, and applies it to every impact, selection
+  and notification, so the app's calls stay as they are. LaunchMenu offers it in
+  "Touch" (`launcherShowsHapticStrengthSetting:`).
+
+  | Strength | Impact | Selection tick | Notification |
+  | --- | --- | --- | --- |
+  | Normal | As asked (what the module always played) | Selection generator | Notification generator |
+  | Strong | One style towards heavy (light and soft to medium, medium and rigid to heavy), intensity × 1.5, at most 1 | Rigid impact, .8 | Its rhythm in heavy impacts |
+  | Maximum | Core Haptics: a full transient (sharpness by the style) and a low-sharpness continuous body of 25 to 60 ms (heavier styles longer) at intensity × 2 | Core Haptics: a full transient, no body | Its rhythm in Core Haptics taps, each with a 30 ms body |
+
+  UIKit's intensity stops at 1 and a single transient cannot go past the actuator's
+  peak; a tap feels stronger the longer it lasts, up to a few hundred milliseconds, so
+  Maximum adds a short body that still reads as one tap (a double tap would read as a
+  different signal). Selection ticks keep no body, so quick ticks on a wheel stay apart.
+  The rhythms (`cu_touch_notify_beats`) are close to UIKit's: success rises in two taps,
+  warning falls in two, error is three within .16 s.
+- Maximum keeps a `CHHapticEngine` running while it is chosen and haptics are enabled
+  (haptics only, no auto-shutdown, so the first tap after a pause is not late; restarted
+  after the app returns to the foreground or the engine stops or resets). Until the
+  engine is up, and on hardware without Core Haptics, Maximum plays UIKit impacts:
+  heavy at intensity × 2 (the default at 1), selection ticks rigid at 1. Strong needs no
+  engine and plays through the same prepared generators as Normal.
+- `strength` on the shared object, and `CUTouchHapticsSetStrength(strength)` from any
+  thread, save the key, apply it and post `CUTouchHapticsStrengthDidChangeNotification`
+  (main thread, object nil) when the saved value changed. `CUTouchHapticsCurrentStrength()`
+  and the header-only `CUTouchHapticsStoredStrength()` read the saved value on any thread.
+- `playSample` plays a medium impact at the current strength, for a settings screen that
+  just changed it; at Maximum it waits up to .3 s for the engine rather than play the
+  fallback.
+- `CUTouchHapticsAvailable()` (`CUTouchHaptics.available`): true on a device with a
+  Taptic Engine (an iPhone) and in a Simulator of one, so settings screens can be checked
+  there; false on iPads and Macs. Use it to hide a strength choice.
+- The pure rules (`cu_touch_strength_from_value`, `cu_touch_strength_style`,
+  `cu_touch_strength_intensity`, `cu_touch_strength_selection`, `cu_touch_notify_beats`)
+  are header-only C, for host tests.
+- Controller rumble (`CUControllerHaptics`) does not follow the strength: it is another
+  device's motors, which a port's own controller vibration setting already controls.
 
 ### CUGyroLook.h
 
@@ -414,7 +455,8 @@ Calls:
   with its own device glue.
 - iOS 27 path: Core Motion `deviceMotionBody` (gyro). iOS 17.5 path: view-attached
   feedback generators. Both have explicit fallback switches.
-- iPads without a Taptic Engine ignore touch haptics. Controllers without haptics log
+- iPads without a Taptic Engine ignore touch haptics, and `CUTouchHapticsAvailable()` is
+  false there, so a saved strength does nothing on them. Controllers without haptics log
   "<vendor> has no rumble" through `log`, and the haptics calls do nothing.
 - The simulator has no motion sensors: `CUGyroLook.available` is NO.
 
@@ -427,7 +469,9 @@ Calls:
     look (`IOSGyroLook`), stick, mouse-axis and pointer-button code, and a raw-gyro
     calibration (`AppleGyroCalibration`);
   - menu navigation against a reference sampling rule;
-  - the binding store's format and NSUserDefaults round trip, in an isolated suite.
+  - the binding store's format and NSUserDefaults round trip, in an isolated suite;
+  - the touch haptics strength rules (styles, intensities, selection ticks, notification
+    rhythms) and the saved strength.
 - `apple/Ports/Input/tests/check_compile.sh [out-dir]` compiles every source for iOS
   device and simulator (arm64, iOS 16, `-Wall -Wextra -Werror`, guarded availability).
   It also compiles every header from C, C++, Objective-C and Objective-C++ with

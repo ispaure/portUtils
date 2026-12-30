@@ -15,7 +15,7 @@ and callbacks.
 
 | Category | Holds |
 | --- | --- |
-| Touch | Touch style (movement, steering), aim, touch haptics; control positions are fixed per build (Input's touch layouts) |
+| Touch | Touch style (movement, steering), aim, touch haptics; then the shared Haptics section (opt-in); control positions are fixed per build (Input's touch layouts) |
 | Controller | Sticks, vibration, gyro, bindings |
 | Keyboard & mouse | Key bindings, mouse sensitivity |
 | Display & Sound | Resolution, frame rate, picture, external display; then the shared Battery (opt-in) and Sound sections |
@@ -169,6 +169,34 @@ twice a second. Compile `src/CUFrameCounter.m`; `CULauncher.m` needs only the he
 An app with a counter of its own keeps that one or moves to this, not both.
 Translated ports add "Frame Rate", "Show frame rate" and its footnote to their strings table.
 
+An app that plays its touch haptics through the Input module's `CUTouchHaptics`
+returns YES from `launcherShowsHapticStrengthSetting:` (default NO), and "Touch",
+then always shown, gains "Haptic strength": Normal, Strong or Maximum
+(`CUTouchHapticsStrengthKey`, Normal unless the player chooses another, also outside
+the store). The module applies the strength to every tap it plays, also during play;
+see [Input](../Input/Input.md), "CUTouchHaptics.h". Choosing a strength saves it
+through the module, which posts `CUTouchHapticsStrengthDidChangeNotification`, and
+plays a sample tap at the new strength. The row is left out where
+`CUTouchHapticsAvailable()` is false (iPads, Macs; a Simulator of an iPhone shows it).
+LaunchMenu finds `CUTouchHaptics` at run time, so it links without it; the app compiles
+`src/CUTouchHaptics.m` and links Core Haptics for the row to show. By itself the row
+goes in a Haptics section at the end of "Touch", after the app's own rows, with a
+footnote. To put it among the app's own rows, under its haptics switch for example,
+call `[b hapticStrength]` there while building "Touch"; the launcher then adds nothing:
+
+```objc
+- (BOOL)launcherShowsHapticStrengthSetting:(CULauncher *)launcher { return YES; }
+
+if (category == CUSettingsCategoryTouch) {
+    [b section:@"Haptics"];
+    [b toggle:@"Touch haptics" key:@"MyGameTouchHaptics"];
+    [b hapticStrength];   // nil on an iPad
+}
+```
+
+Translated ports add "Haptics", "Haptic strength", "Normal", "Strong", "Maximum" and
+the footnote to their strings table.
+
 The connected-input line shows a keyboard, a mouse and a controller icon: solid when
 one is detected, struck out and dimmed when not. They scale with Dynamic Type and take
 the palette's ink. VoiceOver reads `+[CUInputDevices statusStringWithStrings:]`, so
@@ -217,6 +245,7 @@ are English keys too (`CUSettingsCategoryTitle`).
 ## Verification
 
 `tests/run_tests.sh <out>` compiles the module for iOS device and Simulator with
-warnings as errors, includes the headers from C and C++, and runs the layout and
-power-saving host tests. Screens need a manual or UI-test check in the adopting app, for example its
+warnings as errors, includes the headers from C and C++, and runs the layout,
+power-saving and frame-counter host tests. The haptic strength's rules are tested
+with the Input module (`apple/Ports/Input/tests/run_tests.sh`). Screens need a manual or UI-test check in the adopting app, for example its
 own launcher UI tests.
