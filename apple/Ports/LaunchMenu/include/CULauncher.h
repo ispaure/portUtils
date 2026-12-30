@@ -143,6 +143,10 @@ CU_EXPORT NSArray<NSNumber *> *CUSettingsAllCategories(void);
 // Battery section of "Display & Sound", before Sound (default: NO). Return YES
 // once the app caps its frame rate with CUPowerSavingFrameCap.
 - (BOOL)launcherShowsPowerSavingSetting:(CULauncher *)launcher;
+// Show the shared "Show frame rate" setting (CUFrameCounter.h) in a Frame Rate
+// section of "Display & Sound", before Battery (default: NO). Return YES once the
+// app calls CUFrameCounterFrame and CUFrameCounterShow.
+- (BOOL)launcherShowsFrameCounterSetting:(CULauncher *)launcher;
 // The subtitle under a category in the single-column index.
 - (nullable NSString *)launcher:(CULauncher *)launcher summaryForCategory:(CUSettingsCategory)category;
 // Before each build of the home page (also when it returns from a pushed page

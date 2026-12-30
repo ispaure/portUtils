@@ -28,7 +28,7 @@ xcrun clang -fobjc-arc -fmodules $warn -fsanitize=address,undefined $inc "$here/
     -framework Foundation -o "$out/test_power_saving"
 "$out/test_power_saving"
 "$out/test_launch_layout"
-xcrun clang -fobjc-arc -fmodules $warn -fsanitize=address,undefined $inc "$here/test_power_saving.m" \
-    -framework Foundation -o "$out/test_power_saving"
-"$out/test_power_saving"
+xcrun clang -fobjc-arc -fmodules $warn -fsanitize=address,undefined $inc "$here/test_frame_counter.m" \
+    -framework Foundation -o "$out/test_frame_counter"
+"$out/test_frame_counter"
 echo "launch menu: all checks passed"

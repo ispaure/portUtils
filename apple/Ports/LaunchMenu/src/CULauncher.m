@@ -3,6 +3,7 @@
 // The game's option set, palette and custom pages stay in the app.
 #import "CULauncher.h"
 #import "CUAudioSession.h"
+#import "CUFrameCounter.h"
 #import "CUPowerSaving.h"
 #import "CUSpatialAudio.h"
 #import "CUInputDevices.h"
@@ -1367,7 +1368,8 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 
 - (BOOL)showsCategory:(CUSettingsCategory)category {
     // "Display & Sound" always holds the shared Sound section (CUAudioSession.h).
-    if (category == CUSettingsCategoryDisplay && ([self showsSilentModeSetting] || [self showsPowerSavingSetting])) return YES;
+    if (category == CUSettingsCategoryDisplay && ([self showsSilentModeSetting] || [self showsPowerSavingSetting] ||
+                                                   [self showsFrameCounterSetting])) return YES;
     return ![self.delegate respondsToSelector:@selector(launcher:showsCategory:)] ||
         [self.delegate launcher:self showsCategory:category];
 }
@@ -1380,6 +1382,18 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
 - (BOOL)showsPowerSavingSetting {
     return [self.delegate respondsToSelector:@selector(launcherShowsPowerSavingSetting:)] &&
         [self.delegate launcherShowsPowerSavingSetting:self];
+}
+
+- (BOOL)showsFrameCounterSetting {
+    return [self.delegate respondsToSelector:@selector(launcherShowsFrameCounterSetting:)] &&
+        [self.delegate launcherShowsFrameCounterSetting:self];
+}
+
+// The Frame Rate section (CUFrameCounter.h), before Battery, for apps that count their frames with it.
+- (void)buildFrameCounterSection {
+    [self.builder section:@"Frame Rate"];
+    [self.builder toggle:@"Show frame rate" key:CUFrameCounterKey];
+    [self.builder note:@"A small counter at the top of the screen while you play."];
 }
 
 // The Battery section (CUPowerSaving.h), before Sound, for apps that cap their frame rate with it.
@@ -1439,6 +1453,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     if ([self showsSilentModeSetting]) draft[CUAudioPlaysInSilentModeKey] = @(CUAudioPlaysInSilentMode());
     if ([self showsSilentModeSetting] && CUSpatialAudioCurrentMode() == CUSpatialAudioModeApp)
         draft[CUSpatialAudioKey] = @(CUSpatialAudioEnabled());
+    if ([self showsFrameCounterSetting]) draft[CUFrameCounterKey] = @(CUFrameCounterEnabled());
     if ([self showsPowerSavingSetting]) draft[CUPowerSavingKey] = @(CUPowerSavingEnabled());
     self.invalidOptions = invalid;
     self.draft = draft;
@@ -1490,6 +1505,7 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     [self.delegate launcher:self buildCategory:self.category builder:self.builder];
     // Every game that syncs saves with CloudSaves gets Erase Saved Games at the end of the page.
     if (self.category == CUSettingsCategoryProgression && self.offersEraseSavedGames) [self.builder eraseSavedGames];
+    if (self.category == CUSettingsCategoryDisplay && [self showsFrameCounterSetting]) [self buildFrameCounterSection];
     if (self.category == CUSettingsCategoryDisplay && [self showsPowerSavingSetting]) [self buildPowerSavingSection];
     if (self.category == CUSettingsCategoryDisplay && [self showsSilentModeSetting]) [self buildSoundSection];
     if (!focus) {
@@ -1595,6 +1611,12 @@ static id<CULauncherSavesEraser> CULauncherSavesEraser(void) {
     if (spatial && ![spatial isEqual:self.savedOptions[CUSpatialAudioKey]]) {
         [NSUserDefaults.standardUserDefaults setBool:spatial.boolValue forKey:CUSpatialAudioKey];
         [NSNotificationCenter.defaultCenter postNotificationName:CUSpatialAudioDidChangeNotification object:nil];
+        changed = YES;
+    }
+    NSNumber *counter = self.draft[CUFrameCounterKey];
+    if (counter && ![counter isEqual:self.savedOptions[CUFrameCounterKey]]) {
+        [NSUserDefaults.standardUserDefaults setBool:counter.boolValue forKey:CUFrameCounterKey];
+        [NSNotificationCenter.defaultCenter postNotificationName:CUFrameCounterDidChangeNotification object:nil];
         changed = YES;
     }
     NSNumber *power = self.draft[CUPowerSavingKey];

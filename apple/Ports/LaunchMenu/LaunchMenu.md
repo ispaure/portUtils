@@ -159,6 +159,16 @@ app applies it where it sets its frame rate and again from
 by itself: it only holds a ProMotion screen at 60 Hz. Translated ports add
 "Battery", "Save battery in Low Power Mode" and its footnote to their strings table.
 
+An app that calls `CUFrameCounterFrame()` for each frame it presents, and
+`CUFrameCounterShow(view)` with the view over the game when play starts, returns YES
+from `launcherShowsFrameCounterSetting:` (default NO), and "Display & Sound" gains a
+Frame Rate section before Battery: "Show frame rate" (`CUFrameCounterKey`, off unless
+the player turns it on, also outside the store; a change posts
+`CUFrameCounterDidChangeNotification`, which the counter follows during play). It reads
+twice a second. Compile `src/CUFrameCounter.m`; `CULauncher.m` needs only the header.
+An app with a counter of its own keeps that one or moves to this, not both.
+Translated ports add "Frame Rate", "Show frame rate" and its footnote to their strings table.
+
 The connected-input line shows a keyboard, a mouse and a controller icon: solid when
 one is detected, struck out and dimmed when not. They scale with Dynamic Type and take
 the palette's ink. VoiceOver reads `+[CUInputDevices statusStringWithStrings:]`, so
