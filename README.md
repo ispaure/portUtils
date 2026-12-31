@@ -14,19 +14,14 @@ app or a prebuilt library.
 
 ## Requirements
 
-portUtils has no build of its own and no dependency of its own. The port that compiles it
-supplies the toolchain; these are the levels the modules are written and tested for.
-
 ### Build tools
 
-| For | Needs |
-| --- | --- |
-| Apple frontends | Xcode with the iOS SDK and `xcrun clang` (Objective-C with ARC, C11, C++17). Deployment target iOS 16 or later, arm64 device and Simulator; Mac apps made from the iPhone app at `arm64-apple-ios17.0-macabi`. iOS 27 and 27.1 features compile only with that SDK and fall back otherwise. No Xcode version is pinned. See [Apple](apple/Ports/Ports.md). |
-| Android frontends | Android 10 (API 29) and later, arm64; compileSdk 36, Android Gradle plugin 9.3 (the tests use 9.3.1 and Gradle 9.5.0), JDK 17, `androidx.core` 1.13.0. See [Android](android/Ports/Ports.md). |
-| C core | A C11 and C++17 compiler, CMake through [`ports/ports.cmake`](ports/ports.cmake); for Android, the NDK through [`cu_ports.cmake`](android/Ports/jni/cu_ports.cmake). Neither file sets `cmake_minimum_required`: the port does. `cu_ports.cmake` uses `CMAKE_CURRENT_FUNCTION_LIST_DIR`, which needs CMake 3.17 or later. |
-| App template scripts | Python 3.9 or later, standard library only; `sips` for icons. See [AppTemplate](apple/Ports/AppTemplate/AppTemplate.md). |
+The port that compiles portUtils supplies the toolchain. The modules target:
 
-The test commands for each layer, and the tools they need, are in [AGENTS.md](AGENTS.md).
+- Apple: Xcode with the iOS SDK (version not pinned), iOS 16 or later, arm64 ([Apple](apple/Ports/Ports.md)).
+- Android: API 29 or later, compileSdk 36, Android Gradle plugin 9.3, JDK 17 ([Android](android/Ports/Ports.md)).
+- C core: C11 and C++17 compiler, CMake ≥ 3.17 for [`cu_ports.cmake`](android/Ports/jni/cu_ports.cmake), the NDK on Android.
+- App template scripts: Python 3.9 or later, standard library only.
 
 Start with [Port modules](ports/Ports.md). To add the submodule to a port:
 
