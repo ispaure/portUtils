@@ -59,6 +59,9 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
                                                       CUSaveFiles *remote, NSDate *_Nullable remoteDate,
                                                       CUSaveFiles *_Nullable base);
 
+// Posted on the main thread when `promptShown` changes (object nil).
+CU_EXPORT NSNotificationName const CUCloudSavesPromptShownDidChangeNotification;
+
 @interface CUCloudSavesConfiguration : NSObject
 + (instancetype)configurationWithSaveRoot:(NSURL *)root layout:(id<CUSaveLayout>)layout;
 
@@ -233,6 +236,14 @@ typedef CUSaveFiles *_Nullable (^CUSaveMergeWithBase)(CUSaveFiles *local, NSDate
 @property(nonatomic, readonly) BOOL playStarted;
 // The device holds no saves of its own (missing root included).
 - (BOOL)deviceHasNoSaves;
+// A prompt of this module is on screen. Prompts answer to touch, a pointer, a game
+// controller (D-pad or left stick to move, A to choose, B to cancel) and a keyboard
+// (arrow keys or Tab to move, Return to choose, Escape to cancel). While one is up its
+// window is the key window, so a pointer that the game locks in another window comes
+// back; a game whose own window presents the prompts releases its pointer lock while
+// this is YES (CUCloudSavesPromptShownDidChangeNotification says when it changes), and
+// may ignore the controller meanwhile. Main thread.
+@property(nonatomic, readonly) BOOL promptShown;
 // A fresh start or an erase on this device left its marker in the save root.
 @property(nonatomic, readonly) BOOL freshStartChosen;
 // Simulator UI tests: writes `files` as the iCloud record when the simulated

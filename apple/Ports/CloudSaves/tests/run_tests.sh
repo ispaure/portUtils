@@ -26,7 +26,7 @@ for src in "$ports"/CloudSaves/src/*.m "$ports"/CloudSaves/src/*.c; do
     xcrun -sdk macosx clang -fobjc-arc -fmodules -target arm64-apple-macos11.0 $warn -Wunguarded-availability $inc \
         -c "$src" -o "$out/$(basename "$src").macosx.o"
 done
-printf '#include "CUCloudSaves.h"\n#include "CUSaveSnapshot.h"\nstatic CUSaveSyncState cu_probe_state;\nint cu_probe(void) { return cu_save_choose(0, 0, 0, 0) + cu_save_offer(0, 0, 0, 0, 0) + (int)cu_save_step(cu_probe_state); }\n' > "$out/probe.c"
+printf '#include "CUCloudSaves.h"\n#include "CUSaveSnapshot.h"\nstatic CUSaveSyncState cu_probe_state;\nint cu_probe(void) { return cu_save_choose(0, 0, 0, 0) + cu_save_offer(0, 0, 0, 0, 0) + (int)cu_save_step(cu_probe_state) + cu_prompt_step(0, -1, -1, CU_PROMPT_KEY_CHOOSE).choose; }\n' > "$out/probe.c"
 cp "$out/probe.c" "$out/probe.cpp"
 xcrun -sdk iphoneos clang -std=c11 -target arm64-apple-ios16.0 $warn -Wpedantic $inc -c "$out/probe.c" -o "$out/probe.c.o"
 xcrun -sdk iphoneos clang++ -std=c++17 -target arm64-apple-ios16.0 $warn -Wpedantic $inc -c "$out/probe.cpp" -o "$out/probe.cpp.o"

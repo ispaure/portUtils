@@ -43,3 +43,35 @@ CUSaveStep cu_save_step(CUSaveSyncState s) {
     }
     return s.merges && !s.record_is_erase && !unseen_erase ? CU_SAVE_STEP_MERGE : CU_SAVE_STEP_CHOOSE;
 }
+
+CUPromptMove cu_prompt_step(int count, int highlighted, int cancel, unsigned pressed) {
+    CUPromptMove move = {highlighted >= 0 && highlighted < count ? highlighted : -1, -1};
+    if (count <= 0) return (CUPromptMove){-1, -1};
+    if (pressed & CU_PROMPT_KEY_CANCEL) {
+        if (cancel >= 0 && cancel < count) move.choose = cancel;
+        return move;
+    }
+    if (pressed & CU_PROMPT_KEY_CHOOSE) {
+        if (move.highlight >= 0) move.choose = move.highlight;
+        else if (count == 1) move.choose = 0;
+        else move.highlight = 0;
+        return move;
+    }
+    const bool next = pressed & CU_PROMPT_KEY_NEXT, previous = pressed & CU_PROMPT_KEY_PREVIOUS;
+    if (next == previous) return move;   // neither, or both at once
+    if (move.highlight < 0) move.highlight = next ? 0 : count - 1;
+    else move.highlight = (move.highlight + (next ? 1 : count - 1)) % count;
+    return move;
+}
+
+void cu_prompt_screen_order(const bool *is_cancel, int count, int *order) {
+    int cancels = 0, n = 0;
+    for (int i = 0; i < count; ++i) cancels += is_cancel[i] ? 1 : 0;
+    if (count == 2 && cancels == 1) {
+        order[0] = is_cancel[0] ? 0 : 1;
+        order[1] = 1 - order[0];
+        return;
+    }
+    for (int i = 0; i < count; ++i) if (!is_cancel[i]) order[n++] = i;
+    for (int i = 0; i < count; ++i) if (is_cancel[i]) order[n++] = i;
+}

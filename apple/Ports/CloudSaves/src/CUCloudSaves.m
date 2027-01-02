@@ -7,6 +7,8 @@
 
 #pragma mark Prompts
 
+NSNotificationName const CUCloudSavesPromptShownDidChangeNotification = @"CUCloudSavesPromptShownDidChangeNotification";
+
 // The prompts are UIKit alerts presented by a view controller, or, in a native Mac app, alert sheets on a window.
 // The functions below are the only place the two differ.
 #if TARGET_OS_OSX
@@ -53,6 +55,9 @@ static CUPromptAction *AddChoice(CUPrompt *prompt, NSString *title, CUPromptStyl
 
 static void Prefer(CUPrompt *prompt, CUPromptAction *action) { prompt.preferred = action; }
 
+// Sheets on screen (CUCloudSaves.promptShown).
+static NSUInteger PromptsShown;
+
 // A window of the app that can show a sheet now or once it is restored.
 static BOOL OnScreen(NSWindow *_Nullable window) { return window && (window.visible || window.miniaturized); }
 
@@ -79,8 +84,12 @@ static void Show(CUPrompt *prompt, NSWindow *_Nullable window) {
     }
     prompt.alert = alert;
     prompt.window = window;
+    if (PromptsShown++ == 0)
+        [NSNotificationCenter.defaultCenter postNotificationName:CUCloudSavesPromptShownDidChangeNotification object:nil];
     [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
         prompt.alert = nil;
+        if (PromptsShown && --PromptsShown == 0)
+            [NSNotificationCenter.defaultCenter postNotificationName:CUCloudSavesPromptShownDidChangeNotification object:nil];
         void (^then)(void) = prompt.closed;
         prompt.closed = nil;
         NSInteger index = response - NSAlertFirstButtonReturn;
@@ -110,6 +119,9 @@ static void AfterPrompt(CUPrompt *_Nullable __unused prompt, void (^start)(void)
 
 static NSString *DeviceModel(void) { return @"Mac"; }
 #else
+#import <GameController/GameController.h>
+#import <objc/runtime.h>
+
 typedef UIAlertController CUPrompt;
 typedef UIAlertAction CUPromptAction;
 typedef UIAlertActionStyle CUPromptStyle;
@@ -121,13 +133,185 @@ static CUPrompt *NewPrompt(NSString *title, NSString *_Nullable message) {
     return [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
 }
 
+// ---- Answering without touch ----
+// UIKit alerts take taps and a pointer, and Return and Escape once their window is key, but not a game controller,
+// and no arrow keys. While a prompt is up, a watcher (CUPromptWatch) polls the controllers and the keyboard at 30 Hz:
+// the D-pad, the left stick, the arrow keys and Tab (Shift-Tab back) move the highlight (the alert's preferred
+// choice), A, Return or Enter takes it, B or Escape takes Cancel (cu_prompt_step). Polling replaces no handler of
+// the controllers or the keyboard, so a game reading them is not disturbed. GameController classes are looked up at
+// run time: an app that does not link the framework answers with touch, a pointer and UIKit's own keys.
+//
+// The prompt's window becomes the key window while prompts are up, and the former key window comes back after the
+// last one: UIKit sends keys to the key window and asks its root view controller whether the pointer stays locked,
+// so a game that locks or hides the pointer in its own window gets it back over the prompt. A game whose prompts
+// appear in the window that locks the pointer releases the lock while `promptShown` is YES.
+static char CUPromptAnsweredKey, CUPromptHandlerKey, CUPromptWatchKey;
+
+// One answer per prompt, whether from a tap, UIKit's own keys or the watcher.
+static BOOL ClaimAnswer(UIAlertController *_Nullable prompt) {
+    if (!prompt) return YES;
+    if (objc_getAssociatedObject(prompt, &CUPromptAnsweredKey)) return NO;
+    objc_setAssociatedObject(prompt, &CUPromptAnsweredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return YES;
+}
+
 static CUPromptAction *AddChoice(CUPrompt *prompt, NSString *title, CUPromptStyle style, void (^_Nullable handler)(void)) {
-    UIAlertAction *action = [UIAlertAction actionWithTitle:title style:style handler:handler ? ^(UIAlertAction *__unused choice) {
-        handler();
-    } : nil];
+    void (^answer)(void) = [handler copy];
+    __weak UIAlertController *weakPrompt = prompt;
+    UIAlertAction *action = [UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *__unused choice) {
+        if (ClaimAnswer(weakPrompt) && answer) answer();
+    }];
+    if (answer) objc_setAssociatedObject(action, &CUPromptHandlerKey, answer, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [prompt addAction:action];
     return action;
 }
+
+// USB HID usages (GCKeyCode values), so that the framework's constants need not be linked.
+enum { KeyReturn = 0x28, KeyEscape = 0x29, KeyTab = 0x2B, KeyRight = 0x4F, KeyLeft = 0x50, KeyDown = 0x51,
+       KeyUp = 0x52, KeyEnter = 0x58, KeyLeftShift = 0xE1, KeyRightShift = 0xE5 };
+
+static BOOL Held(GCKeyboardInput *keys, GCKeyCode code) { return [keys buttonForKeyCode:code].pressed; }
+
+// What the controllers and the keyboard hold now (CUPromptKey mask).
+static unsigned PromptKeysHeld(void) {
+    unsigned held = 0;
+    for (GCController *controller in [NSClassFromString(@"GCController") controllers]) {
+        GCExtendedGamepad *pad = controller.extendedGamepad;
+        if (!pad) continue;
+        const float x = pad.leftThumbstick.xAxis.value, y = pad.leftThumbstick.yAxis.value;
+        if (pad.buttonA.pressed) held |= CU_PROMPT_KEY_CHOOSE;
+        if (pad.buttonB.pressed) held |= CU_PROMPT_KEY_CANCEL;
+        if (pad.dpad.up.pressed || pad.dpad.left.pressed || y > 0.5f || x < -0.5f) held |= CU_PROMPT_KEY_PREVIOUS;
+        if (pad.dpad.down.pressed || pad.dpad.right.pressed || y < -0.5f || x > 0.5f) held |= CU_PROMPT_KEY_NEXT;
+    }
+    GCKeyboardInput *keys = [[NSClassFromString(@"GCKeyboard") coalescedKeyboard] keyboardInput];
+    if (keys) {
+        const BOOL shift = Held(keys, KeyLeftShift) || Held(keys, KeyRightShift), tab = Held(keys, KeyTab);
+        if (Held(keys, KeyReturn) || Held(keys, KeyEnter)) held |= CU_PROMPT_KEY_CHOOSE;
+        if (Held(keys, KeyEscape)) held |= CU_PROMPT_KEY_CANCEL;
+        if (Held(keys, KeyUp) || Held(keys, KeyLeft) || (tab && shift)) held |= CU_PROMPT_KEY_PREVIOUS;
+        if (Held(keys, KeyDown) || Held(keys, KeyRight) || (tab && !shift)) held |= CU_PROMPT_KEY_NEXT;
+    }
+    return held;
+}
+
+// Prompts on screen, and the key window to give back after the last one.
+static NSUInteger PromptsShown;
+static __weak UIWindow *FormerKeyWindow, *PromptKeyWindow;
+
+static void RelockPointer(UIWindow *_Nullable window) { [window.rootViewController setNeedsUpdateOfPrefersPointerLocked]; }
+
+static void PromptAppeared(UIAlertController *prompt) {
+    UIWindow *window = prompt.presentingViewController.viewIfLoaded.window;
+    if (window && !window.isKeyWindow) {
+        UIWindow *key = window.windowScene.keyWindow;
+        if (!PromptKeyWindow) FormerKeyWindow = key;   // the first of a series of prompts
+        PromptKeyWindow = window;
+        [window makeKeyWindow];
+        RelockPointer(window);
+        RelockPointer(key);
+    }
+    if (PromptsShown++ == 0)
+        [NSNotificationCenter.defaultCenter postNotificationName:CUCloudSavesPromptShownDidChangeNotification object:nil];
+}
+
+static void PromptWent(void) {
+    if (!PromptsShown || --PromptsShown) return;
+    // The next prompt of a series often follows at once: give the key window back only if none came.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (PromptsShown) return;
+        UIWindow *former = FormerKeyWindow, *ours = PromptKeyWindow;
+        FormerKeyWindow = PromptKeyWindow = nil;
+        if (former && !former.hidden && !former.isKeyWindow && (!ours || ours.hidden || ours.isKeyWindow)) {
+            [former makeKeyWindow];
+            RelockPointer(former);
+            RelockPointer(ours);
+        }
+        [NSNotificationCenter.defaultCenter postNotificationName:CUCloudSavesPromptShownDidChangeNotification object:nil];
+    });
+}
+
+@interface CUPromptWatch : NSObject
+@property(nonatomic, weak) UIAlertController *prompt;
+@property(nonatomic, strong) NSTimer *timer;
+@property(nonatomic) BOOL presented, appeared;
+@property(nonatomic) CFTimeInterval started;
+@property(nonatomic) unsigned held;
+@end
+
+@implementation CUPromptWatch
++ (void)watch:(UIAlertController *)prompt {
+    if (!prompt.actions.count || objc_getAssociatedObject(prompt, &CUPromptWatchKey)) return;
+    CUPromptWatch *watch = [CUPromptWatch new];
+    watch.prompt = prompt;
+    watch.started = CACurrentMediaTime();
+    watch.held = PromptKeysHeld();   // a key held from before counts only once released
+    objc_setAssociatedObject(prompt, &CUPromptWatchKey, watch, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak CUPromptWatch *weakWatch = watch;
+    watch.timer = [NSTimer timerWithTimeInterval:1.0 / 30 repeats:YES block:^(NSTimer *timer) {
+        CUPromptWatch *strong = weakWatch;
+        if (strong) [strong tick];
+        else [timer invalidate];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:watch.timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)stop {
+    [self.timer invalidate];
+    self.timer = nil;
+    if (self.appeared) PromptWent();
+    self.appeared = NO;
+}
+
+- (void)dealloc {
+    [_timer invalidate];
+    if (_appeared) PromptWent();
+}
+
+- (void)tick {
+    UIAlertController *prompt = self.prompt;
+    const BOOL up = prompt.presentingViewController != nil;
+    if (up) self.presented = YES;
+    // Gone, or never shown (its presenter was busy).
+    if (!prompt || (self.presented && !up) || (!self.presented && CACurrentMediaTime() - self.started > 5)) {
+        [self stop];
+        return;
+    }
+    const unsigned held = PromptKeysHeld(), pressed = held & ~self.held;
+    self.held = held;
+    if (!up || prompt.isBeingPresented || prompt.isBeingDismissed || objc_getAssociatedObject(prompt, &CUPromptAnsweredKey))
+        return;
+    if (!self.appeared) {
+        self.appeared = YES;
+        PromptAppeared(prompt);
+        return;
+    }
+    if (!pressed) return;
+    NSMutableArray<UIAlertAction *> *enabled = [NSMutableArray array];
+    for (UIAlertAction *action in prompt.actions) if (action.enabled) [enabled addObject:action];
+    const int count = (int)MIN(enabled.count, (NSUInteger)16);
+    if (!count) return;
+    bool is_cancel[16];
+    int order[16];
+    for (int i = 0; i < count; ++i) is_cancel[i] = enabled[(NSUInteger)i].style == UIAlertActionStyleCancel;
+    cu_prompt_screen_order(is_cancel, count, order);
+    int highlighted = -1, cancel = -1;
+    for (int i = 0; i < count; ++i) {
+        UIAlertAction *action = enabled[(NSUInteger)order[i]];
+        if (action == prompt.preferredAction) highlighted = i;
+        if (cancel < 0 && action.style == UIAlertActionStyleCancel) cancel = i;
+    }
+    const CUPromptMove move = cu_prompt_step(count, highlighted, cancel, pressed);
+    if (move.highlight >= 0 && move.highlight != highlighted)
+        prompt.preferredAction = enabled[(NSUInteger)order[move.highlight]];
+    if (move.choose < 0 || !ClaimAnswer(prompt)) return;
+    void (^handler)(void) = objc_getAssociatedObject(enabled[(NSUInteger)order[move.choose]], &CUPromptHandlerKey);
+    // As a tap does: the alert goes, then the choice's handler runs.
+    [prompt dismissViewControllerAnimated:YES completion:^{
+        if (handler) handler();
+    }];
+}
+@end
 
 static void Prefer(CUPrompt *prompt, CUPromptAction *action) { prompt.preferredAction = action; }
 
@@ -136,7 +320,9 @@ static BOOL OnScreen(UIViewController *_Nullable presenter) { return presenter.v
 static BOOL Showing(UIViewController *_Nullable presenter) { return presenter.presentedViewController != nil; }
 
 static void Show(CUPrompt *prompt, UIViewController *_Nullable presenter) {
+    if (!presenter) return;
     [presenter presentViewController:prompt animated:YES completion:nil];
+    [CUPromptWatch watch:prompt];
 }
 
 static BOOL PromptIsUp(CUPrompt *_Nullable prompt) { return prompt.presentingViewController != nil; }
@@ -1112,6 +1298,8 @@ static CUCloudSaves *sharedSync;
     return [layout respondsToSelector:@selector(hasSavesInFiles:)] ? [layout hasSavesInFiles:files] : files.count != 0;
 }
 
+- (BOOL)promptShown { return PromptsShown > 0; }
+
 - (BOOL)deviceHasNoSaves {
     CUCloudSavesConfiguration *config = self.configuration;
     CUSaveVersions *versions = [config.layout versionsAtRoot:config.saveRoot error:nil];
@@ -1490,7 +1678,8 @@ static CUCloudSaves *sharedSync;
         }
         if (![digest isEqual:self.localDigest] && [self filesHoldSaves:local]) {
             if (RecordErased(record)) [self finish:nil];   // the next sync asks about the erase
-            else [self combine:local versions:versions digest:digest with:files remote:record account:account];
+            else [self combine:local versions:versions digest:digest with:files dates:dates remote:record
+                       account:account];
             return;
         }
     }
@@ -1530,14 +1719,15 @@ static CUCloudSaves *sharedSync;
 - (void)merge:(CUSaveFiles *)local versions:(CUSaveVersions *)versions digest:(NSString *)digest
        remote:(CKRecord *)remote account:(NSString *)account {
     NSUUID *request = self.request;
-    [self readArchiveFor:remote completion:^(CUSaveFiles *remoteFiles, CUSaveDates *__unused dates, NSError *error) {
+    [self readArchiveFor:remote completion:^(CUSaveFiles *remoteFiles, CUSaveDates *remoteDates, NSError *error) {
         if (self.request != request) return;
         if (!remoteFiles) {
             [self finish:error ?: [self syncError:[self text:@"The iCloud saves could not be read."]]];
             return;
         }
         if (!self.configuration.savesInstalled) {
-            [self combine:local versions:versions digest:digest with:remoteFiles remote:remote account:account];
+            [self combine:local versions:versions digest:digest with:remoteFiles dates:remoteDates remote:remote
+                  account:account];
             return;
         }
         // The game went on during the sync: combine what this device has now.
@@ -1549,12 +1739,14 @@ static CUCloudSaves *sharedSync;
             return;
         }
         [self combine:current versions:newest digest:[self.configuration.codec digestOfFiles:current] with:remoteFiles
-               remote:remote account:account];
+                dates:remoteDates remote:remote account:account];
     }];
 }
 
+// `remoteDates`: iCloud's file dates, from a codec that records them (nil otherwise).
 - (void)combine:(CUSaveFiles *)local versions:(CUSaveVersions *)versions digest:(NSString *)digest
-           with:(CUSaveFiles *)remoteFiles remote:(CKRecord *)remote account:(NSString *)account {
+           with:(CUSaveFiles *)remoteFiles dates:(nullable CUSaveDates *)remoteDates remote:(CKRecord *)remote
+        account:(NSString *)account {
     CUCloudSavesConfiguration *config = self.configuration;
     NSDate *localDate = CUSaveLatestDate(versions), *remoteDate = remote[@"savedAt"] ?: remote.modificationDate;
     CUSaveFiles *merged = nil;
@@ -1577,8 +1769,10 @@ static CUCloudSaves *sharedSync;
     }
     NSString *mergedDigest = [config.codec digestOfFiles:merged];
     const BOOL changed = ![mergedDigest isEqual:digest];
-    if (changed && !CUSaveInstallFiles(config.saveRoot, merged, CUSaveInstallReplace, config.layout,
-                                       config.installOptions, &failure)) {
+    // What the merge kept as one side had it keeps that side's date (a game may list its saves by date).
+    CUSaveDates *dates = CUSaveMergedDates(merged, local, CUSaveVersionDates(versions), remoteFiles, remoteDates);
+    if (changed && !CUSaveInstallFilesWithDates(config.saveRoot, merged, dates, CUSaveInstallReplace, config.layout,
+                                                config.installOptions, &failure)) {
         [self finish:failure ?: [self syncError:[self text:@"The combined saves could not be installed."]]];
         return;
     }

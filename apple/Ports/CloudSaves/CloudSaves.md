@@ -26,7 +26,7 @@ digest, iCloud's and the baseline:
 | Only iCloud changed, or a new empty device | download (the old saves become *Previous sync*) |
 | Only this device changed | upload |
 | Both changed | ask: **Keep This Device** (iCloud's copy saved as a dated *iCloud copy* backup, then upload), **Use iCloud Copy** (this device's saves kept as a dated *This device* backup), **Play Offline** |
-| Both changed, and the game sets `merge` (never for an erased copy or an unseen erase) | combine: the game's `merge` block gets both copies and when each last changed; its result is installed (the old saves become *Previous sync*) and uploaded. A nil result asks as above |
+| Both changed, and the game sets `merge` (never for an erased copy or an unseen erase) | combine: the game's `merge` block gets both copies and when each last changed; its result is installed (the old saves become *Previous sync*; each file the merge kept as one side had it keeps that side's date, `CUSaveMergedDates`) and uploaded. A nil result asks as above |
 
 An emptied device never deletes the iCloud copy; only **Erase Saved Games** →
 **This Device and iCloud** does. Uploads use
@@ -65,6 +65,44 @@ lose nothing (for example keep the higher count), when:
 
 After combining, iCloud's copy becomes the base before the upload, so a failed upload
 never adds the same changes twice.
+
+## Answering prompts
+
+The prompts are UIKit alerts, so touch and a pointer (mouse or trackpad) answer them. A
+player with only a game controller or a keyboard can answer too: while a prompt is up, the
+module polls the controllers and the keyboard at 30 Hz (it replaces none of their handlers,
+so a game reading them is not disturbed):
+
+| Input | Moves the highlight | Takes the highlighted choice | Takes Cancel |
+| --- | --- | --- | --- |
+| Game controller | D-pad, left stick | A | B |
+| Keyboard | arrow keys, Tab (Shift-Tab back) | Return, Enter | Escape |
+
+The highlight is the alert's preferred choice (bold). A prompt with several choices and
+none highlighted highlights the first on the first press of A or Return instead of
+answering, so a press never takes a choice the player has not seen marked; a prompt with
+one choice takes it. A button or key already held when a prompt appears counts only once
+released, so holding A through one prompt never answers the next. Only one answer counts
+per prompt, whether it came from a tap, UIKit's own Return and Escape, or the poll.
+`cu_prompt_step` and `cu_prompt_screen_order` decide (screen order: with two choices one of
+which is Cancel, Cancel first; otherwise the others in order, then Cancel).
+
+GameController is looked up at run time, so CloudSaves adds no framework to link: an app
+that does not link GameController answers with touch, a pointer and UIKit's own Return and
+Escape.
+
+**Pointer and keyboard focus.** While prompts are up, the prompt's window is the key window;
+the former key window comes back 0.3 s after the last prompt of a series goes, unless the
+app made another window key meanwhile. UIKit sends keys to the key window, and asks the key
+window's root view controller whether the pointer stays locked, so a game that locks or
+hides the pointer in its own window, below a window of its own that shows the prompts, gets
+the pointer back over them. A game that presents the prompts from the window that locks the
+pointer releases the lock while `promptShown` is YES
+(`CUCloudSavesPromptShownDidChangeNotification` says when it changes) and asks again after.
+Such a game can also ignore the controller while a prompt is up.
+
+On a native Mac (AppKit), the sheets take the mouse, Return and Escape; a controller does
+not answer them.
 
 ## On by default
 
@@ -261,7 +299,7 @@ without touching the player's record.
 | `alsoErases` | nil | game data outside the save root that Erase Saved Games removes too |
 | `simulatedCloudDirectory` | nil | Simulator builds only: a folder stands in for CloudKit (UI tests) |
 | `uploadInterval`, `retryDelay` | 10 s, 30 s | |
-| `merge` | nil | combine both copies instead of asking, for saves that can be combined (result lists, newest settings); only when the sync may restore |
+| `merge` | nil | combine both copies instead of asking, for saves that can be combined (result lists, newest settings); only when the sync may restore. Files the result keeps unchanged from one side keep that side's date |
 | `mergeWithBase` | nil | instead of `merge`: also gets the last synced copy ([above](#syncing-while-the-game-runs)) |
 | `savesInstalled`, `savesWillBeRead` | nil | the game reads its saves again at any time, and writes what it holds in memory: allows `syncQuietlyFrom:` |
 | `settleInterval` | 0 | a background upload waits until every synced file has been unchanged this long (for example 2 s for saves that are rewritten in place) |
@@ -289,8 +327,10 @@ every device. Dates never enter the digest.
 `tests/run_tests.sh <out> [Simulator UDID]` compiles for iOS device and Simulator with warnings as
 errors, includes the headers from C and C++, and runs the snapshot host test on
 macOS (decision table, restore offer, digest vector, archive limits, layout
-capture, installs and backups, erasing and the fresh-start marker). With a booted Simulator it also runs two devices
+capture, installs and backups, erasing and the fresh-start marker, the dates of a
+combined copy, controller and keyboard answers). With a booted Simulator it also runs two devices
 sharing one simulated iCloud through quiet syncs: both adding and taking, lost upload
 answers, playing during a sync, an emptied device. The prompts
 themselves are checked in a game's Simulator UI test with
-`simulatedCloudDirectory`.
+`simulatedCloudDirectory`; answering them with a controller, a keyboard or a locked
+pointer needs a person (the Simulator forwards the Mac's keyboard and controllers).

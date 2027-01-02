@@ -84,6 +84,35 @@ typedef enum {
 CU_EXPORT CUSaveBase cu_save_base(const char *CU_NULLABLE remote, const char *CU_NULLABLE base,
                                   const char *CU_NULLABLE uploading);
 
+// Answering a prompt without touch, from a game controller or a hardware
+// keyboard: the keys newly pressed since the last poll (`pressed`, a mask of
+// CUPromptKey), the prompt's `count` choices in screen order, the highlighted
+// one (`highlighted`, -1: none) and the Cancel choice (`cancel`, -1: none).
+// Previous and Next move the highlight, wrapping around (from none: the first,
+// or the last for Previous). Choose takes the highlighted choice, or the only
+// one; with several and none highlighted it highlights the first instead, so
+// a press never answers a choice the player has not seen marked. Cancel takes
+// the Cancel choice, and wins over the others.
+typedef enum {
+    CU_PROMPT_KEY_PREVIOUS = 1u << 0,   // up or left (D-pad, left stick, arrow keys), Shift-Tab
+    CU_PROMPT_KEY_NEXT = 1u << 1,       // down or right, Tab
+    CU_PROMPT_KEY_CHOOSE = 1u << 2,     // A, Return, Enter
+    CU_PROMPT_KEY_CANCEL = 1u << 3      // B, Escape
+} CUPromptKey;
+
+typedef struct {
+    int highlight;   // the choice to highlight (-1: none)
+    int choose;      // the choice taken (-1: none yet)
+} CUPromptMove;
+
+CU_EXPORT CUPromptMove cu_prompt_step(int count, int highlighted, int cancel, unsigned pressed);
+
+// Screen order of a prompt's choices, as UIKit lays out an alert: with two
+// choices of which one is Cancel, Cancel first (left); otherwise every other
+// choice in the order added, then Cancel (bottom). `order` receives `count`
+// indexes into the choices as added.
+CU_EXPORT void cu_prompt_screen_order(const bool *CU_NONNULL is_cancel, int count, int *CU_NONNULL order);
+
 // Whether a build may open its CloudKit container. A provisioning profile
 // decides when one is embedded (it must list the container); without one, a
 // device build is an App Store or TestFlight install whose entitlements are
@@ -189,6 +218,11 @@ CU_EXPORT BOOL CUSaveInvalidSnapshot(NSError **error);
 CU_EXPORT NSDate *_Nullable CUSaveLatestDate(CUSaveVersions *versions);
 // Each path's element-1 timestamp (whole seconds), for paths that have one.
 CU_EXPORT CUSaveDates *CUSaveVersionDates(CUSaveVersions *versions);
+// The dates a combined copy (CUCloudSaves `merge`) is installed with: each file
+// the merge left as one side had it keeps that side's date, this device's
+// first; a file the merge changed has none (it gets the time of the install).
+CU_EXPORT CUSaveDates *CUSaveMergedDates(CUSaveFiles *merged, CUSaveFiles *local, CUSaveDates *_Nullable localDates,
+                                         CUSaveFiles *remote, CUSaveDates *_Nullable remoteDates);
 
 typedef NS_ENUM(NSInteger, CUSaveInstall) {
     CUSaveInstallBackup,              // keep `files` as a dated "iCloud copy" backup; the live saves stay

@@ -333,6 +333,66 @@ static void TestDates(void) {
     [NSFileManager.defaultManager removeItemAtURL:base error:nil];
 }
 
+// Answering a prompt from a controller or a keyboard.
+static void TestPromptKeys(void) {
+    CUPromptMove m = cu_prompt_step(3, -1, 2, CU_PROMPT_KEY_NEXT);
+    CHECK(m.highlight == 0 && m.choose == -1);                        // from none: the first
+    m = cu_prompt_step(3, -1, 2, CU_PROMPT_KEY_PREVIOUS);
+    CHECK(m.highlight == 2 && m.choose == -1);                        // or the last
+    m = cu_prompt_step(3, 2, 2, CU_PROMPT_KEY_NEXT);
+    CHECK(m.highlight == 0);                                          // wraps around
+    m = cu_prompt_step(3, 0, 2, CU_PROMPT_KEY_PREVIOUS);
+    CHECK(m.highlight == 2);
+    m = cu_prompt_step(3, 1, 2, CU_PROMPT_KEY_NEXT | CU_PROMPT_KEY_PREVIOUS);
+    CHECK(m.highlight == 1 && m.choose == -1);                        // both at once: nothing
+    m = cu_prompt_step(3, 1, 2, CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.highlight == 1 && m.choose == 1);                         // the highlighted choice
+    m = cu_prompt_step(3, -1, 2, CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.highlight == 0 && m.choose == -1);                        // none marked: mark one, answer nothing
+    m = cu_prompt_step(1, -1, 0, CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.choose == 0);                                             // the only choice
+    m = cu_prompt_step(3, 0, 2, CU_PROMPT_KEY_CANCEL | CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.choose == 2);                                             // Cancel wins
+    m = cu_prompt_step(2, 0, -1, CU_PROMPT_KEY_CANCEL);
+    CHECK(m.highlight == 0 && m.choose == -1);                        // no Cancel choice
+    m = cu_prompt_step(2, 5, -1, CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.highlight == 0 && m.choose == -1);                        // a stale highlight counts as none
+    m = cu_prompt_step(0, -1, -1, CU_PROMPT_KEY_CHOOSE);
+    CHECK(m.highlight == -1 && m.choose == -1);
+    m = cu_prompt_step(2, 0, 1, 0);
+    CHECK(m.highlight == 0 && m.choose == -1);
+
+    int order[4];
+    const bool two[] = {false, true};
+    cu_prompt_screen_order(two, 2, order);
+    CHECK(order[0] == 1 && order[1] == 0);                            // Cancel | Other
+    const bool three[] = {true, false, false};
+    cu_prompt_screen_order(three, 3, order);
+    CHECK(order[0] == 1 && order[1] == 2 && order[2] == 0);           // stacked, Cancel at the bottom
+    const bool plain[] = {false, false};
+    cu_prompt_screen_order(plain, 2, order);
+    CHECK(order[0] == 0 && order[1] == 1);
+    const bool one[] = {true};
+    cu_prompt_screen_order(one, 1, order);
+    CHECK(order[0] == 0);
+}
+
+// A combined copy keeps the date of each file it took unchanged from one side.
+static void TestMergedDates(void) {
+    NSDate *mine = [NSDate dateWithTimeIntervalSince1970:1000], *theirs = [NSDate dateWithTimeIntervalSince1970:2000];
+    CUSaveFiles *local = @{@"a.sav":D(@"a"), @"b.sav":D(@"b1"), @"c.sav":D(@"c")};
+    CUSaveFiles *remote = @{@"a.sav":D(@"a"), @"b.sav":D(@"b2"), @"d.sav":D(@"d")};
+    CUSaveFiles *merged = @{@"a.sav":D(@"a"), @"b.sav":D(@"b2"), @"c.sav":D(@"c"), @"d.sav":D(@"d"), @"e.txt":D(@"e")};
+    CUSaveDates *dates = CUSaveMergedDates(merged, local, @{@"a.sav":mine, @"b.sav":mine, @"c.sav":mine}, remote,
+                                           @{@"a.sav":theirs, @"b.sav":theirs, @"d.sav":theirs});
+    CHECK([dates[@"a.sav"] isEqual:mine]);       // the same on both sides: this device's date
+    CHECK([dates[@"b.sav"] isEqual:theirs]);     // iCloud's version
+    CHECK([dates[@"c.sav"] isEqual:mine] && [dates[@"d.sav"] isEqual:theirs]);
+    CHECK(!dates[@"e.txt"]);                     // made by the merge: the time of the install
+    CHECK(CUSaveMergedDates(merged, local, nil, remote, nil).count == 0);
+    CHECK([CUSaveMergedDates(merged, local, nil, remote, @{@"a.sav":theirs})[@"a.sav"] isEqual:theirs]);
+}
+
 int main(void) {
     @autoreleasepool {
         TestChoose();
@@ -341,6 +401,8 @@ int main(void) {
         TestInstall();
         TestEraseAndFreshStart();
         TestDates();
+        TestPromptKeys();
+        TestMergedDates();
     }
     printf("cloud saves snapshot: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -41,6 +41,18 @@ CUSaveDates *CUSaveVersionDates(CUSaveVersions *versions) {
     return dates;
 }
 
+CUSaveDates *CUSaveMergedDates(CUSaveFiles *merged, CUSaveFiles *local, CUSaveDates *localDates, CUSaveFiles *remote,
+                               CUSaveDates *remoteDates) {
+    NSMutableDictionary<NSString *, NSDate *> *dates = [NSMutableDictionary dictionary];
+    for (NSString *path in merged) {
+        NSData *data = merged[path];
+        NSDate *date = [local[path] isEqualToData:data] ? localDates[path] : nil;
+        if (!date && [remote[path] isEqualToData:data]) date = remoteDates[path];
+        if (date) dates[path] = date;
+    }
+    return dates;
+}
+
 BOOL CUSaveReadCandidates(NSDictionary<NSString *, NSURL *> *candidates, id<CUSaveLayout> layout,
                           NSUInteger *remaining, NSMutableSet<NSData *> *payloads,
                           NSMutableDictionary<NSString *, NSData *> *files, NSError **error) {
